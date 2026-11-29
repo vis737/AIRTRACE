@@ -61,6 +61,13 @@ def encode_csi(frame: CsiFrame) -> bytes:
 
 
 def encode_stats(frame: StatsFrame) -> bytes:
+    histogram: list[int] = []
+    for index in range(contracts.STATS_BINS):
+        if index < len(frame.rejected_lengths):
+            length, count = frame.rejected_lengths[index]
+        else:
+            length, count = 0, 0
+        histogram.extend((length & 0xFFFF, count & 0xFFFF))
     payload = contracts.STATS_STRUCT.pack(
         frame.dropped_frames,
         frame.rejected_frames,
@@ -70,6 +77,10 @@ def encode_stats(frame: StatsFrame) -> bytes:
         frame.rx_rate_cps,
         frame.channel,
         frame.frame_mode,
+        frame.rejected_len_last,
+        bytes.fromhex(frame.rejected_mac.replace(":", "")),
+        *histogram,
+        frame.rejected_other,
     )
     return _wrap(contracts.FrameType.STATS, payload)
 
@@ -128,8 +139,17 @@ def _decode_payload(frame_type: int, payload: bytes) -> Frame:
             csi=csi,
         )
     if frame_type == contracts.FrameType.STATS:
-        dropped, rejected, unparsed, uptime, rx, rate, channel, mode = (
-            contracts.STATS_STRUCT.unpack(payload)
+        if len(payload) != contracts.STATS_SIZE:
+            raise ProtocolError(f"STATS payload must be {contracts.STATS_SIZE} bytes")
+        fields = contracts.STATS_STRUCT.unpack(payload)
+        dropped, rejected, unparsed, uptime, rx, rate, channel, mode = fields[:8]
+        rejected_len_last, mac = fields[8], fields[9]
+        histogram = fields[10 : 10 + 2 * contracts.STATS_BINS]
+        rejected_other = fields[10 + 2 * contracts.STATS_BINS]
+        lengths = tuple(
+            (histogram[2 * index], histogram[2 * index + 1])
+            for index in range(contracts.STATS_BINS)
+            if histogram[2 * index + 1] > 0
         )
         return StatsFrame(
             dropped_frames=dropped,
@@ -140,6 +160,10 @@ def _decode_payload(frame_type: int, payload: bytes) -> Frame:
             rx_rate_cps=rate,
             channel=channel,
             frame_mode=mode,
+            rejected_len_last=rejected_len_last,
+            rejected_mac=":".join(f"{byte:02x}" for byte in mac),
+            rejected_lengths=lengths,
+            rejected_other=rejected_other,
         )
     if frame_type == contracts.FrameType.HELLO:
         major, minor, patch, channel, mac, mode, target = contracts.HELLO_STRUCT.unpack(payload)
@@ -271,11 +295,18 @@ def parse_text_line(line: str) -> Frame:
             csi=csi,
         )
     if kind == "ATSTATS":
-        if len(parts) != 9:
-            raise ProtocolError("ATSTATS needs 8 fields")
+        if len(parts) != 13:
+            raise ProtocolError("ATSTATS needs 12 fields")
         dropped, rejected, unparsed, uptime, rx, rate, channel, mode = (
             int(value) for value in parts[1:9]
         )
+        rejected_len_last = int(parts[9])
+        mac = parts[10].lower()
+        lengths: list[tuple[int, int]] = []
+        if parts[11] != "-":
+            for entry in parts[11].split(","):
+                length, count = entry.split(":")
+                lengths.append((int(length), int(count)))
         return StatsFrame(
             dropped_frames=dropped,
             rejected_frames=rejected,
@@ -285,6 +316,10 @@ def parse_text_line(line: str) -> Frame:
             rx_rate_cps=rate,
             channel=channel,
             frame_mode=mode,
+            rejected_len_last=rejected_len_last,
+            rejected_mac=":".join(mac[index : index + 2] for index in range(0, 12, 2)),
+            rejected_lengths=tuple(lengths),
+            rejected_other=int(parts[12]),
         )
     if kind == "ATHELLO":
         if len(parts) != 6:
@@ -310,10 +345,13 @@ def format_text_line(frame: Frame) -> str:
             f"{frame.channel} {len(frame.csi)} {frame.csi.hex()}"
         )
     if isinstance(frame, StatsFrame):
+        histogram = ",".join(f"{length}:{count}" for length, count in frame.rejected_lengths) or "-"
         return (
             f"ATSTATS {frame.dropped_frames} {frame.rejected_frames} "
             f"{frame.unparsed_frames} {frame.uptime_ms} {frame.rx_frames} "
-            f"{frame.rx_rate_cps} {frame.channel} {frame.frame_mode}"
+            f"{frame.rx_rate_cps} {frame.channel} {frame.frame_mode} "
+            f"{frame.rejected_len_last} {frame.rejected_mac.replace(':', '')} "
+            f"{histogram} {frame.rejected_other}"
         )
     mac = frame.sta_mac.replace(":", "")[:12]
     return (

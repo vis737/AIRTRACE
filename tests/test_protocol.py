@@ -141,6 +141,29 @@ def test_parser_survives_random_garbage() -> None:
     assert parser.stats.frames == 0
 
 
+def test_stats_reject_diagnostics_roundtrip() -> None:
+    """The reject diagnostics must survive both encodings: they are the only clue
+    when every CSI frame is being rejected."""
+    stats = StatsFrame(
+        dropped_frames=0,
+        rejected_frames=12,
+        unparsed_frames=0,
+        uptime_ms=5000,
+        rx_frames=0,
+        rx_rate_cps=0,
+        channel=6,
+        rejected_len_last=64,
+        rejected_mac="24:0a:c4:11:22:33",
+        rejected_lengths=((64, 9), (192, 3)),
+    )
+    decoded = decode_frame(encode_frame(stats))
+    assert decoded == stats
+    assert decoded.rejected_len_last == 64
+    assert decoded.rejected_mac == "24:0a:c4:11:22:33"
+    assert decoded.rejected_lengths == ((64, 9), (192, 3))
+    assert parse_text_line(format_text_line(stats)) == stats
+
+
 def test_text_mode_roundtrip() -> None:
     frame = csi_frame(4)
     line = format_text_line(frame)

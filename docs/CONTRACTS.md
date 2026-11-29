@@ -68,24 +68,36 @@ Total on the wire: `6 + 13 + 128 + 2 = 149 bytes`.
   dropped in Python only (`features.drop_null_subcarriers`), so a corrected
   table never invalidates recorded data.
 
-### 1.3 STATS frame (0x02), 24 bytes, sent at 1 Hz
+### 1.3 STATS frame (0x02), 66 bytes, sent at 1 Hz
 
 ```
-0  4   dropped_frames   uint32  frames lost because the RX queue was full
-4  4   rejected_frames  uint32  CSI callbacks refused: len != 128 or wrong sender MAC
-8  4   unparsed_frames  uint32  frames whose payload carried no TX header (local seq used)
-12 4   uptime_ms        uint32
-16 4   rx_frames        uint32  CSI frames forwarded
-20 2   rx_rate_cps      uint16  frames forwarded in the last second
-22 1   channel          uint8
-23 1   frame_mode       0 = binary, 1 = text
+0  4   dropped_frames     uint32  frames lost because the RX queue was full
+4  4   rejected_frames    uint32  CSI callbacks refused: len != 128 or wrong sender MAC
+8  4   unparsed_frames    uint32  frames whose payload carried no TX header (local seq used)
+12 4   uptime_ms          uint32
+16 4   rx_frames          uint32  CSI frames forwarded
+20 2   rx_rate_cps        uint16  frames forwarded in the last second
+22 1   channel            uint8
+23 1   frame_mode         0 = binary, 1 = text
+24 2   rejected_len_last  uint16  len field of the most recent rejected callback
+26 6   rejected_mac       6 bytes sender MAC of the most recent rejected callback
+32 32  rejected_lengths   8 x (len uint16, count uint16); unused slots are 0,0
+64 2   rejected_other     uint16  rejects whose length found no free slot
 ```
 
-`rejected_frames` is the data-integrity counter the user asked for: a callback
-with the wrong length or the wrong sender is dropped and counted, never accepted
-silently. `unparsed_frames` is a bring-up signal: when it is not zero, the RX
-could not find `ATX1` in the 802.11 payload and used its own sequence counter, so
-the loss figure from those frames is not meaningful.
+`rejected_frames` is the data-integrity counter: a callback with the wrong length
+or the wrong sender is dropped and counted, never accepted silently.
+`unparsed_frames` is a bring-up signal: when it is not zero, the RX could not find
+`ATX1` in the 802.11 payload and used its own sequence counter, so the loss figure
+from those frames is not meaningful.
+
+**Why the extra three fields exist.** If the CSI length for a given HT/MCS0
+configuration is not 128 bytes, every callback is rejected and the stream is simply
+empty — with one counter and no explanation. `rejected_len_last` alone answers
+"what length am I actually getting?", the histogram shows a mix (for example 128
+plus stray traffic), and `rejected_mac` answers "is this the TX board or a
+neighbour's ESP-NOW?". Typical values to look for: `rejected_len_last == 192` means
+the receiver is configured for HT40, not HT20.
 
 ### 1.4 HELLO frame (0x03), 12 bytes, sent once after boot and on request
 
@@ -106,7 +118,7 @@ ASCII, values separated by single spaces:
 
 ```
 ATCSI <seq> <rx_ts_us> <rssi> <noise_floor> <channel> <len> <hex>
-ATSTATS <dropped> <rejected> <unparsed> <uptime_ms> <rx_frames> <rate_cps> <channel> <mode>
+ATSTATS <dropped> <rejected> <unparsed> <uptime_ms> <rx_frames> <rate_cps> <channel> <mode> <rej_len> <rej_mac> <len:count,...|-> <rej_other>
 ATHELLO <major>.<minor>.<patch> <channel> <mac> <mode> <target>
 ```
 
@@ -117,13 +129,13 @@ documented as a bring-up aid, not a capture format for real measurements.
 ### 1.6 Bandwidth budget
 
 Usable capacity at 921600 baud 8N1 is `921600 / 10 = 92,160 B/s` (theoretical).
-One CSI frame is 149 bytes; STATS adds 24 bytes at 1 Hz.
+One CSI frame is 149 bytes; STATS adds 74 bytes (66 + frame overhead) at 1 Hz.
 
 | TX rate | CSI bytes/s | + STATS | Share of 92,160 B/s | Headroom |
 |---|---|---|---|---|
-| 20 Hz | 2,980 | 3,004 | 3.3 % | 96.7 % |
-| 50 Hz | 7,450 | 7,474 | 8.1 % | 91.9 % |
-| 100 Hz | 14,900 | 14,924 | 16.2 % | 83.8 % |
+| 20 Hz | 2,980 | 3,054 | 3.3 % | 96.7 % |
+| 50 Hz | 7,450 | 7,524 | 8.2 % | 91.8 % |
+| 100 Hz | 14,900 | 14,974 | 16.2 % | 83.8 % |
 
 Sustained throughput of real CH340/CP2102 adapters is lower than the theoretical
 figure and is **NOT VERIFIED ON HARDWARE**; the bench checklist measures the

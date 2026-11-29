@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from backend import contracts
 from backend.config import get_config
 from backend.contracts import CsiFrame, HelloFrame
@@ -95,6 +97,27 @@ def test_headroom_at_100_hz_matches_the_documented_budget() -> None:
     frame_bytes = contracts.frame_overhead(contracts.CSI_HEADER_SIZE + contracts.CSI_BYTES)
     assert frame_bytes == 149
     assert headroom_fraction(100.0, baud=921600) > 0.14
+
+
+def test_windows_com_port_is_accepted() -> None:
+    """Bench-testing from the laptop happens on COMx, before the Pi exists."""
+    from backend.config import SerialConfig
+
+    kwargs = serial_kwargs("COM5", 921600)
+    assert kwargs["port"] == "COM5"
+    assert kwargs["dtr"] is False
+    assert SerialConfig(baud=921600, port="COM5").port == "COM5"
+
+
+def test_flash_port_validation() -> None:
+    from tools.flash_firmware import validate_port
+
+    assert validate_port("COM5") == "COM5"
+    assert validate_port("/dev/ttyUSB0") == "/dev/ttyUSB0"
+    with pytest.raises(SystemExit):
+        validate_port("")
+    with pytest.raises(SystemExit):
+        validate_port("COMx")
 
 
 def test_config_serial_defaults_are_usable() -> None:

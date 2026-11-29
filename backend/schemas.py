@@ -88,6 +88,10 @@ class DeviceStatsPayload(_Strict):
     rate_cps: int
     uptime_ms: int
     channel: int
+    rejected_len: int = 0
+    rejected_mac: str = "00:00:00:00:00:00"
+    rejected_lengths: list[list[int]] = []
+    rejected_other: int = 0
 
 
 class HealthPayload(_Strict):

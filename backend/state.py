@@ -288,6 +288,12 @@ class RuntimeState:
                     "rate_cps": self.device_stats.rx_rate_cps,
                     "uptime_ms": self.device_stats.uptime_ms,
                     "channel": self.device_stats.channel,
+                    "rejected_len": self.device_stats.rejected_len_last,
+                    "rejected_mac": self.device_stats.rejected_mac,
+                    "rejected_lengths": [
+                        [length, count] for length, count in self.device_stats.rejected_lengths
+                    ],
+                    "rejected_other": self.device_stats.rejected_other,
                 },
                 "uptime_s": uptime,
                 "calibrated": self._presence_state.calibrated,

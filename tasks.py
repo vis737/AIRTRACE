@@ -10,6 +10,8 @@ Works identically in Git Bash on Windows and on the Raspberry Pi:
     python tasks.py inspect-models
     python tasks.py replay data/raw/<session>
     python tasks.py plot-subcarriers data/raw/<session>
+    python tasks.py flash-tx --port COM5 --monitor
+    python tasks.py flash-rx --port COM5
 
 ``run-sim`` needs no hardware; ``run`` opens the RX board through
 ``backend/serial_reader.py`` and waits for a HELLO record before trusting it.
@@ -50,6 +52,8 @@ COMMANDS: dict[str, list[list[str]]] = {
     "browser-check": [[sys.executable, "tools/browser_check.py"]],
     "replay": [[sys.executable, "tools/replay.py"]],
     "plot-subcarriers": [[sys.executable, "tools/plot_subcarriers.py"]],
+    "flash-tx": [[sys.executable, "tools/flash_firmware.py", "--target", "tx"]],
+    "flash-rx": [[sys.executable, "tools/flash_firmware.py", "--target", "rx"]],
 }
 
 

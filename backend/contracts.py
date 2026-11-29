@@ -52,14 +52,20 @@ CSI_HEADER_STRUCT = struct.Struct("<IIbbBH")
 CSI_HEADER_SIZE = CSI_HEADER_STRUCT.size  # 13
 
 #: dropped u32, rejected u32, unparsed u32, uptime_ms u32, rx_frames u32,
-#: rx_rate_cps u16, channel u8, mode u8
+#: rx_rate_cps u16, channel u8, mode u8, rejected_len_last u16, rejected_mac 6s,
+#: then ``STATS_BINS * (len u16, count u16)`` and rejected_other u16.
 #:
 #: ``rejected`` counts CSI callbacks the RX refused because the length was not
 #: 128 bytes or the sender MAC was not the configured TX; ``unparsed`` counts
 #: frames whose payload did not carry the TX header, so their sequence number is
 #: the receiver's own and must not be used for loss figures.
-STATS_STRUCT = struct.Struct("<IIIIIHBB")
-STATS_SIZE = STATS_STRUCT.size  # 24
+#:
+#: The last rejected length, its sender MAC and a small length histogram exist so
+#: that "every frame rejected" is diagnosable without a debugger: a wrong CSI
+#: length shows up as ``rejected_len_last`` being something other than 128.
+STATS_BINS = 8
+STATS_STRUCT = struct.Struct("<IIIIIHBBH6s17H")
+STATS_SIZE = STATS_STRUCT.size  # 66
 
 #: fw major/minor/patch u8 x3, channel u8, mac 6s, frame mode u8, target u8
 HELLO_STRUCT = struct.Struct("<BBBB6sBB")
@@ -326,11 +332,19 @@ class StatsFrame:
     rx_rate_cps: int
     channel: int
     frame_mode: int = FRAME_MODE_BINARY
+    rejected_len_last: int = 0
+    rejected_mac: str = "00:00:00:00:00:00"
+    rejected_lengths: tuple[tuple[int, int], ...] = ()
+    rejected_other: int = 0
     source: str = SOURCE_LIVE
 
     def __post_init__(self) -> None:
         if self.source not in SOURCES:
             raise ValueError(f"unknown source {self.source!r}")
+        if len(self.rejected_lengths) > STATS_BINS:
+            raise ValueError(f"rejected_lengths holds at most {STATS_BINS} entries")
+        if len(bytes.fromhex(self.rejected_mac.replace(":", ""))) != 6:
+            raise ValueError("rejected_mac must be a 6-byte MAC address")
 
 
 @dataclass(frozen=True, slots=True)

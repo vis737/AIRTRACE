@@ -38,10 +38,11 @@
 #include "frame.h"
 
 #define FW_MAJOR 0
-#define FW_MINOR 3
+#define FW_MINOR 4
 #define FW_PATCH 0
 
 #define QUEUE_DEPTH 32
+#define REJECT_BINS 8
 #define STATS_PERIOD_MS 1000
 #define HELLO_PERIOD_MS 5000
 #define TX_MAGIC "ATX1"
@@ -67,6 +68,46 @@ static volatile uint32_t s_rejected;     /* bad length or wrong sender */
 static volatile uint32_t s_unparsed;     /* TX magic not found, local sequence used */
 static volatile uint32_t s_forwarded;
 static volatile uint32_t s_rate_window;
+
+/* Rejected-frame diagnostics. When the CSI length is not 128 every frame is
+ * dropped, and without these fields the stream is simply empty. */
+typedef struct {
+    uint16_t len;
+    uint16_t count;
+} reject_bin_t;
+
+static reject_bin_t s_reject_bins[REJECT_BINS];
+static volatile uint16_t s_reject_other;   /* rejects whose len is not in a bin */
+static volatile uint16_t s_reject_len_last; /* len of the most recent reject */
+static uint8_t s_reject_mac_last[6];
+
+static void record_reject(uint16_t len, const uint8_t *mac)
+{
+    s_reject_len_last = len;
+    memcpy(s_reject_mac_last, mac, 6);
+    for (int index = 0; index < REJECT_BINS; index++) {
+        if (s_reject_bins[index].count > 0 && s_reject_bins[index].len == len) {
+            if (s_reject_bins[index].count < 0xFFFF) {
+                s_reject_bins[index].count++;
+            }
+            return;
+        }
+    }
+    for (int index = 0; index < REJECT_BINS; index++) {
+        if (s_reject_bins[index].count == 0) {
+            s_reject_bins[index].len = len;
+            s_reject_bins[index].count = 1;
+            return;
+        }
+    }
+    s_reject_other++;
+}
+
+static void write_le16(uint8_t *p, uint16_t value)
+{
+    p[0] = (uint8_t)(value & 0xFF);
+    p[1] = (uint8_t)((value >> 8) & 0xFF);
+}
 
 static void write_le32(uint8_t *p, uint32_t value)
 {
@@ -112,10 +153,12 @@ static void csi_rx_cb(void *ctx, wifi_csi_info_t *info)
     }
     if (s_filter_mac && memcmp(info->mac, s_tx_mac, 6) != 0) {
         s_rejected++;
+        record_reject(info->len, info->mac);
         return;
     }
     if (info->len != AIRTRACE_CSI_BYTES) {
         s_rejected++;
+        record_reject(info->len, info->mac);
         return;
     }
 
@@ -182,28 +225,65 @@ static size_t send_csi(const csi_item_t *item)
 #endif
 }
 
+#if CONFIG_ATRACE_FRAME_MODE_TEXT
+static int format_reject_hist(char *out, size_t out_len)
+{
+    int written = 0;
+    for (int index = 0; index < REJECT_BINS; index++) {
+        if (s_reject_bins[index].count == 0) {
+            continue;
+        }
+        const int part = snprintf(&out[written], out_len - (size_t)written, "%s%u:%u",
+                                  written > 0 ? "," : "", (unsigned int)s_reject_bins[index].len,
+                                  (unsigned int)s_reject_bins[index].count);
+        if (part < 0 || (size_t)part >= out_len - (size_t)written) {
+            break;
+        }
+        written += part;
+    }
+    if (written == 0) {
+        snprintf(out, out_len, "-");
+        written = 1;
+    }
+    return written;
+}
+#endif /* CONFIG_ATRACE_FRAME_MODE_TEXT */
+
 static void send_stats(uint32_t uptime_ms)
 {
 #if CONFIG_ATRACE_FRAME_MODE_TEXT
-    char line[128];
-    int written = snprintf(line, sizeof(line), "ATSTATS %lu %lu %lu %lu %lu %u %u 1\n",
+    char hist[96];
+    format_reject_hist(hist, sizeof(hist));
+    char line[256];
+    int written = snprintf(line, sizeof(line),
+                           "ATSTATS %lu %lu %lu %lu %lu %u %u 1 %u "
+                           "%02x%02x%02x%02x%02x%02x %s %u\n",
                            (unsigned long)s_dropped, (unsigned long)s_rejected,
                            (unsigned long)s_unparsed, (unsigned long)uptime_ms,
                            (unsigned long)s_forwarded, (unsigned int)s_rate_window,
-                           CONFIG_ATRACE_CHANNEL);
+                           CONFIG_ATRACE_CHANNEL, (unsigned int)s_reject_len_last,
+                           s_reject_mac_last[0], s_reject_mac_last[1], s_reject_mac_last[2],
+                           s_reject_mac_last[3], s_reject_mac_last[4], s_reject_mac_last[5], hist,
+                           (unsigned int)s_reject_other);
     uart_send((const uint8_t *)line, (size_t)written);
 #else
-    uint8_t payload[24];
+    uint8_t payload[66];
     write_le32(&payload[0], s_dropped);
     write_le32(&payload[4], s_rejected);
     write_le32(&payload[8], s_unparsed);
     write_le32(&payload[12], uptime_ms);
     write_le32(&payload[16], s_forwarded);
-    payload[20] = (uint8_t)(s_rate_window & 0xFF);
-    payload[21] = (uint8_t)((s_rate_window >> 8) & 0xFF);
+    write_le16(&payload[20], (uint16_t)s_rate_window);
     payload[22] = CONFIG_ATRACE_CHANNEL;
-    payload[23] = 0;
-    uint8_t frame[64];
+    payload[23] = 0; /* frame mode: binary */
+    write_le16(&payload[24], s_reject_len_last);
+    memcpy(&payload[26], s_reject_mac_last, 6);
+    for (int index = 0; index < REJECT_BINS; index++) {
+        write_le16(&payload[32 + 4 * index], s_reject_bins[index].len);
+        write_le16(&payload[34 + 4 * index], s_reject_bins[index].count);
+    }
+    write_le16(&payload[64], s_reject_other);
+    uint8_t frame[96];
     size_t length = airtrace_build_frame(AIRTRACE_TYPE_STATS, payload, sizeof(payload), frame,
                                          sizeof(frame));
     if (length > 0) {

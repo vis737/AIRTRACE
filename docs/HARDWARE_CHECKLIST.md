@@ -4,79 +4,115 @@ Everything in this file is **NOT VERIFIED ON HARDWARE**. Nothing here has been r
 on the bench yet, because the project has not been flashed. Do not copy any number
 from this file into a report, README or slide as a measurement.
 
-The order below is deliberate: each step either passes and unlocks the next, or
-tells you which assumption is wrong before you spend an hour capturing data on top
-of it.
+The order is deliberate: each step either passes and unlocks the next, or tells you
+which assumption is wrong before you spend an hour capturing data on top of it.
 
-## 0. Before flashing
+## 0. Before touching a board
 
 | Check | Command | Pass condition |
 |---|---|---|
-| ESP-IDF tag exists | `git -C /path/esp-idf ls-remote --tags origin 'v5.5.6'` | prints `refs/tags/v5.5.6` (+ `^{}`) |
-| Toolchain installed | `idf.py --version` | prints `ESP-IDF v5.5.6` |
-| Both projects build | `idf.py build` in `firmware/tx` and `firmware/rx` | exit 0, logs kept |
-| Python side | `python tasks.py test` | all tests pass (no hardware needed) |
+| ESP-IDF tag exists | `git -C <esp-idf> ls-remote --tags origin 'v5.5.6'` | prints `refs/tags/v5.5.6` |
+| Both projects build | `python tasks.py test` and the build logs | exit 0, zero warnings |
+| Adapter visible | `python -m serial.tools.list_ports` | one CP210x/CH340 port |
 
-## 1. TX alone: does it actually send at 50 Hz?
+**Label the boards with tape before anything else.** They look identical, and
+swapping them is the most common way to lose an afternoon. Write `TX` / `RX` and the
+MAC on the label once you read it in step 1.
 
-1. Flash only the TX board: `cd firmware/tx && idf.py -p <PORT> flash monitor`.
-2. Watch the 10-second achieved-rate log line.
-3. Pass: the reported rate is within ~5 % of `CONFIG_ATRACE_TX_RATE_HZ` (50).
-4. If it is far below 50, do not continue: the link budget or the rate config is
-   wrong, and CSI timing statistics would be meaningless.
+Two cables, not one: many USB cables are charge-only and will never flash. If
+`Connecting...` never finishes, hold **BOOT** on the DevKit V1 while it says
+`Connecting...`, then release after `Writing at 0x...`. If that also fails, change
+the cable before changing anything else.
 
-Record in the bench log: board model, MAC, IDF version, channel, measured rate.
+## 1. TX alone: MAC first, then rate
 
-## 2. RX alone, text mode: can the Pi see frames?
+```bash
+python tasks.py flash-tx --port COM5 --monitor
+```
 
-1. In `firmware/rx`: `idf.py menuconfig` -> *AirTrace RX* -> frame format = **Text**.
-2. `idf.py -p <PORT> flash monitor`, confirm the boot banner and the HELLO line.
-3. On the Pi: `source .venv/bin/activate && python tasks.py run --no-simulate`
-   with `serial.frame_mode: text` in `config.yaml`.
-4. Pass: `ATCSI` lines appear and the dashboard's pps/loss are plausible.
+1. Read the MAC from the boot log and write it on both the label and the bench log.
+2. Watch the 10-second achieved-rate line.
+3. Pass: rate within ~5 % of `CONFIG_ATRACE_TX_RATE_HZ` (50).
+4. If the rate is far below 50, stop here: the link budget or the rate config is
+   wrong, and every CSI timing statistic downstream would be meaningless.
 
-Text mode exists because it is readable by eye. If text mode works but binary does
-not, the problem is the frame format, not the radio.
+## 2. RX with the TX MAC baked in
 
-## 3. Binary mode: frame integrity
+Put the TX MAC into the RX config **before** flashing (menuconfig, *AirTrace RX* →
+`ATRACE_TX_MAC`), then:
 
-1. `menuconfig` -> frame format = **Binary**, set `ATRACE_TX_MAC` to the TX MAC.
-2. Flash, and check `health.device` in the WebSocket stream (or `STATS` at 1 Hz).
-3. Pass:
-   * `rejected_frames` stays 0 (any nonzero means wrong length or wrong sender),
-   * `unparsed_frames` stays 0 (nonzero means the RX could not find `ATX1`),
-   * `dropped_frames` stays 0 (nonzero means the UART cannot keep up),
-   * the backend's `crc_errors` stays near zero,
-   * `loss_pct` stays low and consistent with the TX rate.
+```bash
+python tasks.py flash-rx --port COM5 --monitor
+```
 
-`loss_pct` uses sequence numbers, never the two boards' clocks.
+A wrong MAC is visible and unmistakable: frames arrive, `rejected` climbs, accepted
+CSI stays at zero. If you see that, the MAC is wrong or you flashed the wrong board —
+check the label before changing code.
 
-## 4. CSI geometry: 60 s of an empty room
+## 3. Text mode first
 
-1. Empty the room, close the door, keep both boards powered and still.
-2. Capture 60 s:
-   `python tools/replay.py data/raw/<session>` afterwards to sanity-check parsing,
-   and record with `source=live` (see `backend/recorder.py`).
-3. Plot: `python tools/plot_subcarriers.py data/raw/<session>`.
-4. Pass: the 12 indices in `NULL_SUBCARRIER_INDICES` (0–5, 32, 59–63) sit near zero
-   and the 52 used ones carry real amplitude.
-5. **If the flat bins are somewhere else, the array ordering assumption in
-   `docs/CONTRACTS.md` is wrong.** The recorded bytes are still valid because raw
-   CSI is recorded in full; correct `LLTF_BIN_OFFSET`/`NULL_SUBCARRIER_INDICES`,
-   re-run `python tasks.py contracts`, and re-plot. Do not retrain a model before
-   this is settled.
+In menuconfig set frame format to **Text**, flash, and read the raw lines in the
+serial monitor:
 
-## 5. Only then: 100 Hz
+* `ATHELLO` shows **channel 6** and the RX MAC.
+* `ATSTATS` every second shows `rate` near 50 and `rejected` near 0.
+* `ATCSI` lines have `len = 128`.
 
-The bandwidth budget in `docs/CONTRACTS.md` says 100 Hz needs ~16 % of the
-theoretical 921600 baud capacity. Real adapters are slower than theoretical:
+If `ATCSI` never appears, read the reject fields on `ATSTATS` (`rej_len`, `rej_mac`,
+histogram) before touching the parser: they say whether frames are absent or being
+refused.
 
-1. Set `CONFIG_ATRACE_TX_RATE_HZ=100` and `wifi.tx_rate_hz: 100`.
-2. Watch `dropped_frames`, `crc_errors` and `loss_pct` for 5 minutes.
-3. Pass: all three stay near zero. If not, go back to 50 Hz and record the
-   measured ceiling rather than quoting the theoretical one.
+## 4. Binary mode on the laptop
 
-## 6. Direction, once and for all
+Set the format back to **Binary**, flash, and point the reader at the Windows port
+so the Pi is not needed yet:
+
+```yaml
+serial:
+  port: COM5
+  baud: 921600
+  frame_mode: binary
+```
+
+```bash
+python tasks.py run
+```
+
+Then check these numbers (5 minutes of sitting still is enough):
+
+| Check | Expected | If not |
+|---|---|---|
+| Accepted CSI length | 128 | read `rejected_len` / the histogram in `health.device` |
+| pps at 50 Hz | ~45–50 | TX log rate, then channel mismatch |
+| `unparsed_frames` | ~0 | the `ATX1` scan is not finding the header; loss is unreliable — capture one raw payload |
+| `rejected` | ~0 | wrong TX MAC, or other ESP-NOW traffic nearby |
+| CRC errors | ~0 | baud or cable, then try a lower baud |
+| Loss | < 5 % | move the boards apart or change channel |
+
+## 5. CSI geometry: 60 s of an empty room
+
+1. Empty room, door closed, both boards still and powered.
+2. Record 60 s with `source=live` (`backend/recorder.py`; one session directory).
+3. Plot: `python tasks.py plot-subcarriers data/raw/<session>`.
+
+Pass: the 12 indices in `NULL_SUBCARRIER_INDICES` (0–5, 32, 59–63) sit near zero and
+the 52 used ones carry real amplitude.
+
+**If the flat bins are anywhere else, stop.** The offset assumption in
+`docs/CONTRACTS.md` is wrong, and every feature vector after it is describing the
+wrong subcarriers. The recorded bytes stay usable (raw CSI is recorded in full):
+correct `LLTF_BIN_OFFSET`/`NULL_SUBCARRIER_INDICES`, re-run
+`python tasks.py contracts`, re-plot, and only then collect training data.
+
+## 6. Only then: 100 Hz
+
+100 Hz needs ~16 % of the theoretical 921600 baud capacity, and real adapters are
+slower than theoretical. Set `CONFIG_ATRACE_TX_RATE_HZ=100` and
+`wifi.tx_rate_hz: 100`, then watch `dropped_frames`, CRC errors and loss for five
+minutes. If any of them move, go back to 50 Hz and record the ceiling you measured
+rather than the theoretical one.
+
+## 7. Direction, once and for all
 
 A single receive antenna measures **no angle of arrival**. The dashboard shows a
 zone, never a bearing, and `docs/KNOWN_LIMITATIONS.md` (HW-2) records why. Do not
@@ -86,15 +122,17 @@ zone, never a bearing, and `docs/KNOWN_LIMITATIONS.md` (HW-2) records why. Do no
 
 ```
 date:
-board TX (model, MAC, firmware):
-board RX (model, MAC, firmware):
+board TX (model, MAC, firmware, tape label):
+board RX (model, MAC, firmware, tape label):
 IDF version:
 channel / bandwidth / rate config:
+cable used for flashing (and whether BOOT was needed):
 TX measured rate (step 1):
-text-mode result (step 2):
-binary counters after 5 min (step 3): dropped= rejected= unparsed= crc= loss=
-subcarrier plot verdict (step 4):
-null indices look flat? yes/no; corrected table if no:
-100 Hz result (step 5), if attempted:
+text mode HELLO channel + STATS rate (step 3):
+binary counters after 5 min (step 4): accepted_len= pps= unparsed= rejected= crc= loss=
+rejected_len / histogram / mac if anything was rejected:
+subcarrier plot verdict (step 5): flat bins at 0-5/32/59-63? yes/no
+corrected null table if no:
+100 Hz result (step 6), if attempted:
 anything unexpected:
 ```

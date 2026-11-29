@@ -27,7 +27,7 @@ variable removed.
 | Record | Type | Payload |
 |---|---|---|
 | CSI | `0x01` | `seq u32`, `tx_time_us u32`, `rssi i8`, `noise_floor i8`, `channel u8`, `len u16`, 128 raw bytes |
-| STATS | `0x02` | `dropped u32`, `rejected u32`, `unparsed u32`, `uptime_ms u32`, `rx_frames u32`, `rate u16`, `channel u8`, `mode u8` — 1 Hz |
+| STATS | `0x02` | `dropped u32`, `rejected u32`, `unparsed u32`, `uptime_ms u32`, `rx_frames u32`, `rate u16`, `channel u8`, `mode u8`, `rejected_len_last u16`, `rejected_mac 6s`, 8 × (`len u16`, `count u16`), `rejected_other u16` — 66 bytes at 1 Hz |
 | HELLO | `0x03` | fw `major.minor.patch`, channel, MAC, frame mode, target — at boot and every 5 s |
 
 Frame wrapper: `A5 5A | version | type | len (LE16) | payload | CRC-16/CCITT-FALSE (LE16)`.
@@ -37,10 +37,14 @@ Details, including the text-mode forms, are in `docs/CONTRACTS.md` §1.
 
 * **The CSI callback copies and returns.** Formatting, UART writes and logging all
   happen in the writer task. The callback runs in the Wi-Fi task.
-* **Bad frames are rejected and counted.** A callback whose `len` is not 128 bytes,
-  or whose sender MAC is not `ATRACE_TX_MAC`, increments `rejected` and is dropped.
-  Set `ATRACE_TX_MAC` to the TX board's MAC after bring-up; `00:00:00:00:00:00`
-  accepts any sender and is only for the first flash.
+* **Bad frames are rejected, counted and explained.** A callback whose `len` is not
+  128 bytes, or whose sender MAC is not `ATRACE_TX_MAC`, increments `rejected` and
+  is dropped — and STATS carries *why*: the last rejected length, a small histogram
+  of rejected lengths, and the last rejected sender MAC. If the CSI length for the
+  configured HT/MCS rate is not 128, every frame is rejected, and without those
+  fields the only symptom would be an empty stream. Set `ATRACE_TX_MAC` to the TX
+  board's MAC after bring-up; `00:00:00:00:00:00` accepts any sender and is only for
+  the first flash.
 * **Sequence numbers come from the TX.** The RX searches the 802.11 payload for
   `ATX1` instead of trusting a header offset. If it is not found, the frame is still
   forwarded with the RX's own counter and counted in `unparsed`; those frames must

@@ -104,6 +104,18 @@ ls -l /dev/serial/by-id/
 
 Put that path in `config.yaml` (`serial.port`) or leave it `null` for auto-detect.
 
+Bench-testing from the Windows laptop works too — the reader takes a Windows port
+name unchanged, so nothing on the Pi is needed to verify the link:
+
+```yaml
+serial:
+  port: COM5          # or null to auto-detect a CP210x/CH340
+  baud: 921600
+  frame_mode: binary  # text for the first look at the raw lines
+```
+
+Find the port with `python -m serial.tools.list_ports`.
+
 Permission setup (no root needed at runtime):
 
 ```bash
