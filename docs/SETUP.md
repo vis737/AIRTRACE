@@ -1,0 +1,107 @@
+# Setup
+
+Target host: Raspberry Pi 4B (Raspberry Pi OS, 64-bit). Development also works on
+Windows in Git Bash; nothing here depends on `make`.
+
+## 1. Python
+
+Python **3.12** is what this repository is developed and tested on (3.11+ is the
+floor). At the time of writing the default Windows interpreter is 3.14, which has
+no scikit-learn 1.6.1 wheels, so create the venv explicitly.
+
+```bash
+py -3.12 -m venv .venv              # Windows
+python3.12 -m venv .venv            # Pi
+.venv/Scripts/python -m pip install -r requirements.txt     # Windows
+.venv/bin/python -m pip install -r requirements.txt         # Pi
+```
+
+`scikit-learn` is pinned to **1.6.1** because the supplied artifacts were pickled
+with it; see `docs/MODEL_CONTRACTS.md`.
+
+## 2. Tasks
+
+One cross-platform entry point replaces a Makefile:
+
+```bash
+python tasks.py test
+python tasks.py lint
+python tasks.py fmt
+python tasks.py contracts          # regenerate dashboard/js/contracts.js
+python tasks.py copy-models        # copy the supplied bundle + write checksums
+python tasks.py inspect-models     # refresh docs/MODEL_CONTRACTS.md
+```
+
+`run` and `run-sim` are added with the backend entry point in M2.
+
+## 3. ESP-IDF (firmware)
+
+Pinned target: **ESP-IDF v5.5.6**, target `esp32` (plain ESP32, DevKit V1).
+Install with Espressif's Installer Manager (EIM) on Windows, or use the pinned
+Docker image so the toolchain matches bit for bit:
+
+```bash
+# Windows: winget install Espressif.EIM  (then install ESP-IDF v5.5.6, target esp32)
+# or Docker:
+docker run --rm -it -v "$PWD:/project" -w /project espressif/idf:v5.5.6
+```
+
+Both firmware READMEs pin the same version and the same commands
+(`idf.py set-target esp32`, `build`, `-p <port> flash monitor`).
+
+Verified API notes that shaped the firmware contract:
+
+* `esp_wifi_config_espnow_rate()` is **deprecated**; the per-peer call is
+  `esp_now_set_peer_rate_config(peer_addr, &esp_now_rate_config_t{...})` with
+  `phymode = WIFI_PHY_MODE_HT20` and `rate = WIFI_PHY_RATE_MCS0_LGI`.
+* In ESP-IDF 6.x, `ESP_IF_WIFI_STA` is replaced by `ESP_MAC_WIFI_STA`; the pinned
+  5.5.6 toolchain is why the firmware does not carry both code paths.
+* CSI is delivered through `wifi_csi_info_t`; the buffer is only valid inside the
+  callback, so the callback copies and returns.
+
+## 4. Serial device on the Pi
+
+The RX board enumerates as CP2102 or CH340. Prefer the stable `by-id` path over
+`/dev/ttyUSB0`, which can swap between boards on replug:
+
+```bash
+ls -l /dev/serial/by-id/
+# usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0 -> ../../ttyUSB0
+```
+
+Put that path in `config.yaml` (`serial.port`) or leave it `null` for auto-detect.
+
+Permission setup (no root needed at runtime):
+
+```bash
+sudo usermod -aG dialout "$USER"   # log out and back in afterwards
+```
+
+If you skip this, opening the port raises `PermissionError`; the reader reports
+it in `/api/health` instead of crashing.
+
+## 5. AP scanning on the Pi
+
+`nmcli` is the primary backend, `iw` the fallback, both run without root for
+normal scans:
+
+```bash
+nmcli -t -f SSID,BSSID,CHAN,SECURITY,SIGNAL dev wifi list --rescan yes
+iw dev wlan0 scan
+```
+
+`scanner: netsh` exists only for Windows development and is not a Pi path.
+Scanning is **never** run on the RX board: a scan hops channels and destroys the
+CSI stream.
+
+## 6. Dashboard assets
+
+three.js is **vendored** under `dashboard/vendor/three/` at one pinned version,
+with its licence file. There are no external requests at runtime, so the
+dashboard works on a LAN with no internet. No build step and no `npm install`.
+
+## 7. Offline check
+
+```bash
+# after M2: open http://127.0.0.1:8000 with the network cable unplugged
+```

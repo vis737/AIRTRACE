@@ -19,6 +19,9 @@ data/sessions/*
 !data/streams/.gitkeep
 !data/sessions/.gitkeep
 
+# Freebuff workspace metadata
+.freebuff/
+
 # Local secrets / operator overrides
 authorized_aps.json
 *.log

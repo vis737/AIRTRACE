@@ -1,0 +1,18 @@
+# Pinned for Python 3.12. scikit-learn is pinned to 1.6.1 because the supplied
+# models were pickled with it; newer releases removed sklearn._loss and the two
+# voting classifiers fail to unpickle.
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+PyYAML==6.0.4
+numpy==2.5.5
+scipy==1.18.1
+scikit-learn==1.6.1
+joblib==1.6.0
+pyserial==3.5
+jsonschema==4.26.0
+matplotlib==3.11.2
+httpx==0.29.0
+pytest==9.2.0
+pytest-asyncio==1.5.0
+ruff==0.17.6

@@ -1,0 +1,89 @@
+# AirTrace configuration - the single source of truth for every tunable.
+# Validated by backend/config.py (unknown keys are rejected, so typos fail loudly).
+# Units: metres, decibels, hertz, seconds.
+
+room:
+  width_m: 6.0          # x axis
+  depth_m: 5.0          # y axis
+  height_m: 2.7         # z axis
+  grid_cell_m: 1.0      # survey grid pitch -> 6 x 5 = 30 cells
+
+# Fixed transmitter (broadcast only, not connected to the Pi)
+tx:
+  x: 0.5
+  y: 0.5
+  z: 1.2
+
+# Receiver position when the link is fixed (Mode B / Mode C). Mode A moves it.
+rx:
+  x: 3.0
+  y: 2.5
+  z: 1.0
+
+wifi:
+  channel: 6
+  bandwidth: HT20
+  # Verified against esp-csi csi_send: per-peer rate config, phymode + rate.
+  # esp_wifi_config_espnow_rate() is deprecated in ESP-IDF; do not use it.
+  espnow_phymode: WIFI_PHY_MODE_HT20
+  espnow_rate: WIFI_PHY_RATE_MCS0_LGI
+  tx_rate_hz: 100        # 20..100
+  tx_power_qdbm: 52      # 13 dBm in 0.25 dBm units (unverified on hardware)
+
+serial:
+  # Stable device path on the Pi, e.g. /dev/serial/by-id/usb-Silicon_Labs_CP2102...
+  # null = auto-detect the first CP210x/CH340 port.
+  port: null
+  baud: 921600
+  frame_mode: binary     # binary | text
+
+features:
+  version: 1
+  window_packets: 100
+  hop_packets: 50
+  hampel_window: 7       # must be odd
+  hampel_sigma: 3.0
+  drop_null_subcarriers: true
+  phase_sanitize: false  # phase is not used in feature v1
+
+presence:
+  baseline_seconds: 20
+  onset_sigma: 3.0       # variance must exceed baseline by this many MADs
+  release_sigma: 0.8     # hysteresis: falls back below this
+  motion_full_scale: 12.0
+
+spatial:
+  model: extra_trees     # extra_trees | idw | knn | gaussian_process
+  n_estimators: 300
+  random_state: 42
+  k_neighbours: 4
+  idw_power: 2.0
+
+inference:
+  ema_alpha: 0.3
+  stale_after_ms: 3000
+
+api:
+  host: 127.0.0.1
+  port: 8000
+  ws_hz: 2
+
+security:
+  scan_interval_s: 30
+  scanner: auto          # auto | nmcli | iw | netsh (netsh = Windows dev only)
+  rssi_jump_db: 15
+  rssi_history_len: 20
+  authorized_aps_path: authorized_aps.json
+
+paths:
+  models_supplied: models/supplied
+  models_trained: models/trained
+  data_raw: data/raw
+  data_sessions: data/sessions
+  data_streams: data/streams
+  reports: reports
+
+simulator:
+  seed: 7
+  evil_twin: true
+  motion_cycle_s: 24
