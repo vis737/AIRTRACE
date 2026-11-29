@@ -1,0 +1,187 @@
+.thermal3d-wrap {
+  position: relative;
+}
+
+.thermal3d-toolbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: #8293a6;
+  font: 10px 'DM Mono', monospace;
+  margin: -4px 0 12px;
+}
+.router-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8ee95b;
+  box-shadow: 0 0 8px #8ee95b;
+  margin-right: 5px;
+}
+
+.thermal-stats {
+  display: flex;
+  gap: 14px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+.thermal-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 60px;
+}
+.thermal-stat-num {
+  font: 700 22px 'DM Mono', monospace;
+  color: #eaf2fa;
+}
+.thermal-stat-label {
+  font: 10px 'DM Mono', monospace;
+  color: #7e8f9f;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  max-width: 100px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.router-stat {
+  border-left: 1px solid #1c2938;
+  padding-left: 14px;
+}
+.router-stat .thermal-stat-num {
+  color: #8ee95b;
+}
+
+.thermal-legend {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-left: auto;
+  font: 9px 'DM Mono', monospace;
+  color: #6b7c90;
+}
+.legend-gradient {
+  width: 60px;
+  height: 8px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #00ffff, #00ff00, #ffff00, #ff0000);
+}
+
+.thermal3dscene {
+  cursor: grab;
+  touch-action: none;
+  padding: 20px 0;
+}
+.thermal3dscene:active {
+  cursor: grabbing;
+}
+
+.thermal3d-stage {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.05s linear;
+}
+
+.thermal-ground {
+  position: absolute;
+  background: rgba(8, 14, 24, 0.7);
+  border: 1px solid rgba(60, 90, 130, 0.25);
+  border-radius: 4px;
+  backdrop-filter: blur(2px);
+  box-shadow: 0 0 30px rgba(0, 0, 0, 0.5);
+}
+
+.thermal-column {
+  position: absolute;
+  bottom: 0;
+  transform-origin: bottom center;
+  transform-style: preserve-3d;
+}
+
+.thermal-column-body {
+  position: relative;
+  transition: height 0.3s ease, box-shadow 0.3s ease;
+  animation: thermal-pulse 2s ease-in-out infinite;
+}
+
+.thermal-column.human-detected .thermal-column-body {
+  animation: thermal-pulse-human 1.2s ease-in-out infinite;
+}
+
+@keyframes thermal-pulse {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 1; }
+}
+
+@keyframes thermal-pulse-human {
+  0%, 100% { opacity: 0.9; box-shadow: 0 0 16px currentColor; }
+  50% { opacity: 1; box-shadow: 0 0 24px currentColor; }
+}
+
+.thermal-label {
+  font: 9px 'DM Mono', monospace;
+  color: #b0c4d8;
+  text-shadow: 0 0 4px #000;
+  pointer-events: none;
+}
+
+.thermal-legend-bar {
+  display: flex;
+  gap: 16px;
+  padding: 8px 14px;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  font: 10px 'DM Mono', monospace;
+  color: #8b9aa8;
+}
+.thermal-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.thermal-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.thermal-dot-cold {
+  background: #0088ff;
+  box-shadow: 0 0 6px #0088ff;
+}
+.thermal-dot-warm {
+  background: #ffcc00;
+  box-shadow: 0 0 6px #ffcc00;
+}
+.thermal-dot-hot {
+  background: #ff2200;
+  box-shadow: 0 0 8px #ff2200;
+}
+.thermal-dot-human {
+  background: #ed8a4c;
+  box-shadow: 0 0 8px #ed8a4c;
+  border: 1px solid #fff;
+}
+
+@media (max-width: 720px) {
+  .thermal-legend {
+    display: none;
+  }
+  .router-stat {
+    border-left: none;
+    padding-left: 0;
+    border-top: 1px solid #1c2938;
+    padding-top: 8px;
+    margin-top: 4px;
+  }
+}

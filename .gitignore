@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Supplied model binaries are copied in locally and pinned by checksum instead
+# of being committed (447 MB). See models/SUPPLIED_MODELS.sha256.
+models/supplied/**/*.joblib
+models/supplied/**/*.pkl
+
+# Captured streams and sessions are bulky and machine-specific
+data/raw/*
+data/streams/*
+data/sessions/*
+!data/raw/.gitkeep
+!data/streams/.gitkeep
+!data/sessions/.gitkeep
+
+# Local secrets / operator overrides
+authorized_aps.json
+*.log
+.env
+
+# Node (legacy dashboard only)
+node_modules/
+
+# Local databases (the archived prototype shipped one)
+*.db

@@ -1,0 +1,257 @@
+/* ---------- live devices panel ---------- */
+
+.live-devices-panel {
+  margin-bottom: 14px;
+}
+
+.live-devices-summary {
+  display: flex;
+  gap: 14px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.summary-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.summary-number {
+  font: 700 22px 'DM Mono', monospace;
+  color: #eaf2fa;
+}
+.summary-label {
+  font: 10px 'DM Mono', monospace;
+  color: #7e8f9f;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.live-devices-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.device-card {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid #1c2938;
+  border-radius: 12px;
+  padding: 14px 16px;
+  transition: border-color .15s;
+}
+.device-card.mine {
+  border-color: #54ca7b;
+  box-shadow: 0 0 0 1px #54ca7b30;
+}
+.device-card.human-detected {
+  border-color: #ed8a4c;
+  box-shadow: 0 0 0 1px #ed8a4c40;
+}
+
+.device-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.device-card-head .signal {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.device-info {
+  flex: 1;
+  min-width: 0;
+}
+.device-info b {
+  font-size: 14px;
+  color: #eaf2fa;
+  display: block;
+  margin-bottom: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.device-info p {
+  margin: 0;
+  font-size: 11px;
+  color: #7e8f9f;
+  font-family: 'DM Mono', monospace;
+}
+.device-meta {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  font-size: 10px;
+  color: #7c8fa0;
+  font-family: 'DM Mono', monospace;
+}
+.badge-connected {
+  flex-shrink: 0;
+  background: #54ca7b20;
+  color: #72dd91;
+  border: 1px solid #54ca7b50;
+  border-radius: 5px;
+  padding: 2px 7px;
+  font: 600 10px 'DM Mono', monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.device-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.device-metric {
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.device-metric-label {
+  display: block;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #6b7c90;
+  margin-bottom: 2px;
+}
+.device-metric b {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #eaf2fa;
+}
+.device-metric small {
+  display: block;
+  font-size: 9px;
+  color: #6b7c90;
+  margin-top: 1px;
+}
+
+.device-features,
+.device-vitals,
+.device-pattern {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 4px 12px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.015);
+  border-radius: 6px;
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+.device-features > div,
+.device-vitals > div,
+.device-pattern > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+.device-features span,
+.device-vitals span,
+.device-pattern span {
+  color: #6b7c90;
+}
+.device-features b,
+.device-vitals b,
+.device-pattern b {
+  font-variant-numeric: tabular-nums;
+  color: #c4d2e2;
+}
+.device-vitals small,
+.device-pattern small {
+  display: block;
+  font-size: 9px;
+  color: #6b7c90;
+}
+
+.device-human-movement {
+  background: rgba(255, 200, 50, 0.04);
+  border: 1px solid #d4a03030;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.device-human-movement.human-found {
+  background: rgba(237, 138, 76, 0.08);
+  border-color: #ed8a4c60;
+}
+.human-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.human-icon {
+  font-size: 16px;
+}
+.human-title {
+  font: 600 11px 'DM Mono', monospace;
+  color: #eaf2fa;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.human-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 4px 10px;
+}
+.human-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.human-metric-label {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #6b7c90;
+}
+.human-metric b {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #eaf2fa;
+}
+.human-metric small {
+  font-size: 9px;
+  color: #6b7c90;
+}
+.human-movement-type-none {
+  color: #6b7c90;
+}
+.human-movement-type-micro {
+  color: #ed8a4c;
+}
+.human-movement-type-moderate {
+  color: #f5c34e;
+}
+.human-movement-type-rapid {
+  color: #ec5f70;
+}
+.human-yes {
+  color: #ed8a4c;
+  font-weight: 700;
+}
+.human-no {
+  color: #6b7c90;
+}
+
+.device-measurement-count {
+  margin-top: 4px;
+}
+.device-measurement-count small {
+  font-size: 10px;
+  color: #6b7c90;
+  font-family: 'DM Mono', monospace;
+}
+
+@media (max-width: 720px) {
+  .live-devices-grid {
+    grid-template-columns: 1fr;
+  }
+}
