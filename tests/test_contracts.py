@@ -23,7 +23,7 @@ def test_crc16_ccitt_detects_single_bit_flip() -> None:
 def test_frame_struct_sizes() -> None:
     assert contracts.HEADER_SIZE == 6
     assert contracts.CSI_HEADER_SIZE == 13
-    assert contracts.STATS_SIZE == 16
+    assert contracts.STATS_SIZE == 24
     assert contracts.HELLO_SIZE == 12
     assert contracts.frame_overhead(contracts.CSI_HEADER_SIZE + contracts.CSI_BYTES) == 149
 

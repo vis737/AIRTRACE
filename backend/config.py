@@ -87,6 +87,34 @@ class FeaturesConfig(_Section):
             raise ValueError("hop_packets must be <= window_packets")
         return self
 
+    @model_validator(mode="after")
+    def _matches_the_implemented_feature_version(self) -> FeaturesConfig:
+        """Feature v1 is defined in code; config may describe it but not change it."""
+        from backend import contracts
+        from backend import features as feature_module
+
+        if self.version != contracts.FEATURE_VERSION:
+            raise ValueError(
+                f"features.version {self.version} is not implemented; this build produces "
+                f"version {contracts.FEATURE_VERSION}"
+            )
+        if self.hampel_window != feature_module.HAMPEL_WINDOW:
+            raise ValueError(
+                f"hampel_window is fixed at {feature_module.HAMPEL_WINDOW} for feature "
+                f"version {self.version}; bump the feature version instead"
+            )
+        if abs(self.hampel_sigma - feature_module.HAMPEL_SIGMA) > 1e-9:
+            raise ValueError(
+                f"hampel_sigma is fixed at {feature_module.HAMPEL_SIGMA} for feature "
+                f"version {self.version}; bump the feature version instead"
+            )
+        if self.drop_null_subcarriers != feature_module.DROP_NULL:
+            raise ValueError(
+                "drop_null_subcarriers is part of feature version "
+                f"{self.version}; bump the feature version instead"
+            )
+        return self
+
 
 class PresenceConfig(_Section):
     baseline_seconds: float = Field(gt=0)

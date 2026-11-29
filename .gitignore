@@ -25,7 +25,16 @@ data/sessions/*
 # Local secrets / operator overrides
 authorized_aps.json
 *.log
+# Build evidence is kept so a milestone report can point at the real output.
+!reports/build_tx.log
+!reports/build_rx.log
 .env
+
+# ESP-IDF build outputs and per-machine configuration
+firmware/*/build/
+firmware/*/sdkconfig
+firmware/*/sdkconfig.old
+firmware/*/.vscode/
 
 # Node (legacy dashboard only)
 node_modules/

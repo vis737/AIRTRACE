@@ -78,6 +78,18 @@ class WaterfallPayload(_Strict):
     values: list[list[int]]
 
 
+class DeviceStatsPayload(_Strict):
+    """Counters the RX board reports about its own stream (STATS frame)."""
+
+    dropped_frames: int
+    rejected_frames: int
+    unparsed_frames: int
+    rx_frames: int
+    rate_cps: int
+    uptime_ms: int
+    channel: int
+
+
 class HealthPayload(_Strict):
     serial: str
     uptime_s: float
@@ -87,6 +99,8 @@ class HealthPayload(_Strict):
     models: dict[str, str]
     scenario: str | None = None
     impairment: str | None = None
+    reboots: int = 0
+    device: DeviceStatsPayload | None = None
 
 
 class Snapshot(_Strict):

@@ -16,15 +16,15 @@ import numpy as np
 
 from backend import contracts
 from backend.config import AppConfig
-from backend.contracts import CsiFrame, Frame
+from backend.contracts import CsiFrame, Frame, StatsFrame
 from backend.features import frame_amplitude
+from backend.link_stats import LinkTracker
 from backend.presence import PresenceDetector, PresenceState
 from backend.security import Alert, ApObservation, SecurityAnalyzer
 from backend.spatial_model import GridPrediction, SpatialModel, SurveyCell
 
 WATERFALL_COLUMNS = 60
 PPS_WINDOW_S = 2.0
-LOSS_WINDOW_S = 5.0
 
 
 def _iso_now() -> str:
@@ -57,7 +57,6 @@ class RuntimeState:
 
         rate = config.wifi.tx_rate_hz
         self._frames: deque[CsiFrame] = deque(maxlen=max(3 * rate, config.features.window_packets))
-        self._seq_log: deque[tuple[float, int]] = deque(maxlen=20 * rate)
         self._waterfall: deque[np.ndarray] = deque(maxlen=WATERFALL_COLUMNS)
         self._rssi_history: deque[tuple[float, float, bool, int]] = deque(maxlen=600)
         self._aps: dict[str, _ApSeen] = {}
@@ -68,6 +67,9 @@ class RuntimeState:
         self._presence_state: PresenceState = self.presence.update([], 0.0)
         self._pps = 0.0
         self._loss_pct = 0.0
+        # Sequence-based link tracking; the two boards' clocks are never compared.
+        self.link = LinkTracker(window_s=PPS_WINDOW_S)
+        self.device_stats: StatsFrame | None = None
         self._survey_samples: dict[int, list[float]] = {}
         self._survey_active = False
         # Filled by the runtime; both are "simulated" only and never measurements.
@@ -90,13 +92,16 @@ class RuntimeState:
     def ingest(self, frames: list[Frame], now: float) -> None:
         if self._started_t is None:
             self._started_t = now
+        for frame in frames:
+            if isinstance(frame, StatsFrame):
+                self.device_stats = frame
         csi_frames = [frame for frame in frames if isinstance(frame, CsiFrame)]
         if not csi_frames:
             return
 
         for frame in csi_frames:
             self._frames.append(frame)
-            self._seq_log.append((now, frame.seq))
+            self.link.observe(frame.seq, now)
             if self._survey_active:
                 self._record_survey_sample(frame)
 
@@ -108,26 +113,8 @@ class RuntimeState:
             (now, float(last.rssi), self._presence_state.present, self._presence_state.motion_score)
         )
 
-        self._pps = self._compute_pps(now)
-        self._loss_pct = self._compute_loss(now)
-
-    def _compute_pps(self, now: float) -> float:
-        recent = [entry for entry in self._seq_log if now - entry[0] <= PPS_WINDOW_S]
-        span = min(PPS_WINDOW_S, now - self._seq_log[0][0]) if len(self._seq_log) >= 2 else 0.0
-        if span <= 0:
-            return 0.0
-        return round(len(recent) / span, 1)
-
-    def _compute_loss(self, now: float) -> float:
-        recent = [entry for entry in self._seq_log if now - entry[0] <= LOSS_WINDOW_S]
-        if len(recent) < 2:
-            return 0.0
-        seqs = [seq for _, seq in recent]
-        expected = max(seqs) - min(seqs) + 1
-        if expected <= 0:
-            return 0.0
-        received = len(set(seqs))
-        return round(max(0.0, 100.0 * (1.0 - received / expected)), 2)
+        self._pps = self.link.pps(now)
+        self._loss_pct = self.link.loss_pct()
 
     # -- survey ----------------------------------------------------------- #
 
@@ -287,9 +274,21 @@ class RuntimeState:
             "health": {
                 "serial": {
                     "simulated": "simulated",
-                    "live": "awaiting_serial_m3",
+                    "live": "live",
                     "replay": "replay",
                 }.get(self.source, "unknown"),
+                "reboots": self.link.reboots,
+                "device": None
+                if self.device_stats is None
+                else {
+                    "dropped_frames": self.device_stats.dropped_frames,
+                    "rejected_frames": self.device_stats.rejected_frames,
+                    "unparsed_frames": self.device_stats.unparsed_frames,
+                    "rx_frames": self.device_stats.rx_frames,
+                    "rate_cps": self.device_stats.rx_rate_cps,
+                    "uptime_ms": self.device_stats.uptime_ms,
+                    "channel": self.device_stats.channel,
+                },
                 "uptime_s": uptime,
                 "calibrated": self._presence_state.calibrated,
                 "scan_age_s": scan_age,

@@ -63,6 +63,8 @@ def encode_csi(frame: CsiFrame) -> bytes:
 def encode_stats(frame: StatsFrame) -> bytes:
     payload = contracts.STATS_STRUCT.pack(
         frame.dropped_frames,
+        frame.rejected_frames,
+        frame.unparsed_frames,
         frame.uptime_ms,
         frame.rx_frames,
         frame.rx_rate_cps,
@@ -126,9 +128,13 @@ def _decode_payload(frame_type: int, payload: bytes) -> Frame:
             csi=csi,
         )
     if frame_type == contracts.FrameType.STATS:
-        dropped, uptime, rx, rate, channel, mode = contracts.STATS_STRUCT.unpack(payload)
+        dropped, rejected, unparsed, uptime, rx, rate, channel, mode = (
+            contracts.STATS_STRUCT.unpack(payload)
+        )
         return StatsFrame(
             dropped_frames=dropped,
+            rejected_frames=rejected,
+            unparsed_frames=unparsed,
             uptime_ms=uptime,
             rx_frames=rx,
             rx_rate_cps=rate,
@@ -265,16 +271,20 @@ def parse_text_line(line: str) -> Frame:
             csi=csi,
         )
     if kind == "ATSTATS":
-        if len(parts) != 6:
-            raise ProtocolError("ATSTATS needs 5 fields")
-        dropped, uptime, rx, rate, channel = (int(value) for value in parts[1:6])
+        if len(parts) != 9:
+            raise ProtocolError("ATSTATS needs 8 fields")
+        dropped, rejected, unparsed, uptime, rx, rate, channel, mode = (
+            int(value) for value in parts[1:9]
+        )
         return StatsFrame(
             dropped_frames=dropped,
+            rejected_frames=rejected,
+            unparsed_frames=unparsed,
             uptime_ms=uptime,
             rx_frames=rx,
             rx_rate_cps=rate,
             channel=channel,
-            frame_mode=contracts.FRAME_MODE_TEXT,
+            frame_mode=mode,
         )
     if kind == "ATHELLO":
         if len(parts) != 6:
@@ -301,8 +311,9 @@ def format_text_line(frame: Frame) -> str:
         )
     if isinstance(frame, StatsFrame):
         return (
-            f"ATSTATS {frame.dropped_frames} {frame.uptime_ms} {frame.rx_frames} "
-            f"{frame.rx_rate_cps} {frame.channel}"
+            f"ATSTATS {frame.dropped_frames} {frame.rejected_frames} "
+            f"{frame.unparsed_frames} {frame.uptime_ms} {frame.rx_frames} "
+            f"{frame.rx_rate_cps} {frame.channel} {frame.frame_mode}"
         )
     mac = frame.sta_mac.replace(":", "")[:12]
     return (

@@ -26,6 +26,7 @@ from backend.schemas import (
     ModeRequest,
     validate_snapshot,
 )
+from backend.serial_reader import SerialReader
 from backend.simulator import SimulatedSource
 from backend.state import RuntimeState
 
@@ -46,6 +47,9 @@ class Runtime:
         self.source = "simulated" if simulate else "live"
         self.state = RuntimeState(config, self.source)
         self.simulator: SimulatedSource | None = SimulatedSource(config) if simulate else None
+        # Live mode reads the RX board; the simulator is never opened together with it.
+        self.reader: SerialReader | None = SerialReader(config) if not simulate else None
+        self._serial_task: asyncio.Task[None] | None = None
         self.clients: set[WebSocket] = set()
         self._task: asyncio.Task[None] | None = None
 
@@ -55,9 +59,23 @@ class Runtime:
             # Demo heatmap from a simulated survey; labelled simulated everywhere.
             self.state.spatial.fit(self.simulator.survey())
             self.state.set_prediction(self.state.spatial.predict())
+        if self.reader is not None:
+            self._serial_task = asyncio.create_task(
+                self.reader.run(self._ingest_serial), name="airtrace-serial"
+            )
         self._task = asyncio.create_task(self._loop(), name="airtrace-loop")
 
+    async def _ingest_serial(self, frames: list) -> None:
+        self.state.ingest(frames, time.monotonic())
+
     async def stop(self) -> None:
+        if self.reader is not None:
+            self.reader.stop()
+            if self._serial_task is not None:
+                self._serial_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await self._serial_task
+                self._serial_task = None
         if self._task is not None:
             self._task.cancel()
             with suppress(asyncio.CancelledError):

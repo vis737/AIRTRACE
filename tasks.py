@@ -8,9 +8,11 @@ Works identically in Git Bash on Windows and on the Raspberry Pi:
     python tasks.py contracts
     python tasks.py copy-models
     python tasks.py inspect-models
+    python tasks.py replay data/raw/<session>
+    python tasks.py plot-subcarriers data/raw/<session>
 
-``run-sim`` needs no hardware; ``run`` waits for the serial reader that lands in M3
-and serves the disconnected state until then.
+``run-sim`` needs no hardware; ``run`` opens the RX board through
+``backend/serial_reader.py`` and waits for a HELLO record before trusting it.
 """
 
 from __future__ import annotations
@@ -46,16 +48,19 @@ COMMANDS: dict[str, list[list[str]]] = {
     "run": [[sys.executable, "-m", "backend.main"]],
     "run-sim": [[sys.executable, "-m", "backend.main", "--simulate"]],
     "browser-check": [[sys.executable, "tools/browser_check.py"]],
+    "replay": [[sys.executable, "tools/replay.py"]],
+    "plot-subcarriers": [[sys.executable, "tools/plot_subcarriers.py"]],
 }
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task", choices=sorted(COMMANDS))
+    parser.add_argument("args", nargs=argparse.REMAINDER, help="passed to the task")
     args = parser.parse_args(argv)
 
     for command in COMMANDS[args.task]:
-        code = run(command)
+        code = run([*command, *args.args])
         if code != 0:
             return code
     return 0

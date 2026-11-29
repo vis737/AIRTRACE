@@ -49,10 +49,28 @@ Docker image so the toolchain matches bit for bit:
 docker run --rm -it -v "$PWD:/project" -w /project espressif/idf:v5.5.6
 ```
 
-Both firmware READMEs pin the same version and the same commands
-(`idf.py set-target esp32`, `build`, `-p <port> flash monitor`).
+The tag itself was checked, not assumed:
 
-Verified API notes that shaped the firmware contract:
+```bash
+git ls-remote --tags https://github.com/espressif/esp-idf v5.5.6
+# refs/tags/v5.5.6 -> 28871d80f730e6976c9bdc9c4cbff1c916e905a9
+```
+
+Build both projects and keep the full log (the size report and every warning are
+part of the milestone evidence):
+
+```bash
+cd firmware/tx && idf.py set-target esp32 && idf.py build 2>&1 | tee ../../reports/build_tx.log
+cd ../rx     && idf.py set-target esp32 && idf.py build 2>&1 | tee ../../reports/build_rx.log
+```
+
+Windows from Git Bash: `tools/idf_tools.py` and `tools/idf.py` exit with
+`MSys/Mingw is not supported` because the MSYS runtime injects `MSYSTEM` into every
+child process. Use the ESP-IDF PowerShell/cmd prompt, or run the venv interpreter
+with those variables removed before `runpy` loads the script.
+
+Verified API notes that shaped the firmware contract (line numbers from the
+installed v5.5.6 tree under `components/esp_wifi`):
 
 * `esp_wifi_config_espnow_rate()` is **deprecated**; the per-peer call is
   `esp_now_set_peer_rate_config(peer_addr, &esp_now_rate_config_t{...})` with
@@ -61,6 +79,18 @@ Verified API notes that shaped the firmware contract:
   5.5.6 toolchain is why the firmware does not carry both code paths.
 * CSI is delivered through `wifi_csi_info_t`; the buffer is only valid inside the
   callback, so the callback copies and returns.
+* `esp_now_rate_config_t` is a typedef of `wifi_tx_rate_config_t`
+  (`esp_now.h:86`), whose fields are exactly `phymode`, `rate`, `ersu`, `dcm`
+  (`esp_wifi_types_generic.h:1489`). `esp_now_set_peer_rate_config()` is declared
+  at `esp_now.h:302`.
+* The send callback signature in 5.5.6 is
+  `void (*)(const esp_now_send_info_t *tx_info, esp_now_send_status_t status)`
+  (`esp_now.h:127`), where `esp_now_send_info_t` is `wifi_tx_info_t`. The older
+  `(const uint8_t *mac, status)` form no longer compiles against this header.
+* `wifi_csi_info_t` (`local/esp_wifi_types_native.h:117`) carries `rx_ctrl`, `mac`,
+  `dmac`, `first_word_invalid`, `buf`, `len`, `hdr`, `payload`, `payload_len` and
+  `rx_seq`. The RX firmware uses `mac` for the sender filter, `len` for the 128-byte
+  check, and `payload`/`payload_len` to find the TX sequence number.
 
 ## 4. Serial device on the Pi
 

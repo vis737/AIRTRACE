@@ -10,7 +10,7 @@ TX (ESP-NOW, HT20, MCS0, fixed channel)
 RX (CSI callback: memcpy into a queue item and return; writer task frames UART)
    │  USB-UART, 921600 8N1, [0xA5 0x5A][ver][type][len][payload][CRC16]
    ▼
-serial_reader  ──►  protocol.FrameParser  ──►  recorder (.bin + .jsonl)
+serial_reader  ──►  protocol.FrameParser  ──►  recorder (frames.bin + meta.json)
    │                      │
    │                      ├──► replay (tools/replay.py, M3)
    │                      ▼
@@ -33,12 +33,15 @@ serial_reader  ──►  protocol.FrameParser  ──►  recorder (.bin + .jso
 | `backend/contracts.py` | every shared constant: frame layout, CRC, CSI geometry, subcarrier tables, feature version, WS keys, zones, coordinate mapping | contain I/O or fitted state |
 | `backend/config.py` | validate `config.yaml`, reject unknown keys | invent defaults that hide a typo |
 | `backend/protocol.py` | encode/decode frames, resynchronising stream parser, text mode | raise on bad input; the stream must survive one corrupt byte |
-| `backend/features.py` | CSI bytes → complex → amplitude; window helpers; `extract_features` (M3) | fit anything or read files |
+| `backend/features.py` | CSI bytes → complex → amplitude; window helpers; `extract_features` = the fixed v1 vector (221 floats) | fit anything or read files |
 | `backend/presence.py` | empty-room baseline, adaptive threshold, hysteresis, motion score 0-100 | need training data |
 | `backend/spatial_model.py` | Mode A grid regression, per-cell confidence, dead zones with advice | claim a position |
 | `backend/security.py` | AP rules against the authorized set, stable alerts, evidence text | claim proof of attack |
 | `backend/simulator.py` | deterministic physics + scripted scenario + deliberate faults, emitting real `CsiFrame`s | emit `source="live"` |
 | `backend/state.py` | rolling window, link stats, presence/security/heatmap assembly, one snapshot | fabricate a field it has no evidence for |
+| `backend/link_stats.py` | pps and loss from sequence numbers, TX-reboot detection | subtract two boards' clocks |
+| `backend/serial_reader.py` | open the RX port without DTR/RTS resets, resync through the boot banner, gate on HELLO, reconnect with backoff | trust bytes before HELLO |
+| `backend/recorder.py` | exclusive append-only session (`frames.bin` + `meta.json`) with source, firmware and config | overwrite an existing session |
 | `backend/schemas.py` | the WS payload as validated models | drift from the dashboard |
 | `backend/api.py` | REST + WebSocket + static dashboard, broadcast loop | block the loop on slow clients |
 | `backend/main.py` | CLI (`--simulate`, host, port) | contain business logic |
@@ -85,9 +88,11 @@ serial_reader  ──►  protocol.FrameParser  ──►  recorder (.bin + .jso
 | M6 | AP scanner on the Pi, alert UI verification |
 | M7 | docs, demo script, final report |
 
-`backend/features.py` currently exposes only the decode helpers; the versioned
-feature vector arrives with M3 and must implement §2 of `docs/CONTRACTS.md`
-exactly, or bump `FEATURE_VERSION`.
+`backend/features.py` implements §2 of `docs/CONTRACTS.md` exactly. The golden
+test pins a tiny window to hand-computed values, and `config.yaml` is validated
+against the same constants, so an accidental change fails the suite instead of
+training a different model quietly. Any deliberate change means bumping
+`FEATURE_VERSION` and retraining.
 
 ## Threads and tasks
 

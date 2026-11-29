@@ -51,9 +51,15 @@ class FrameType(IntEnum):
 CSI_HEADER_STRUCT = struct.Struct("<IIbbBH")
 CSI_HEADER_SIZE = CSI_HEADER_STRUCT.size  # 13
 
-#: dropped u32, uptime_ms u32, rx_frames u32, rx_rate_cps u16, channel u8, mode u8
-STATS_STRUCT = struct.Struct("<IIIHBB")
-STATS_SIZE = STATS_STRUCT.size  # 16
+#: dropped u32, rejected u32, unparsed u32, uptime_ms u32, rx_frames u32,
+#: rx_rate_cps u16, channel u8, mode u8
+#:
+#: ``rejected`` counts CSI callbacks the RX refused because the length was not
+#: 128 bytes or the sender MAC was not the configured TX; ``unparsed`` counts
+#: frames whose payload did not carry the TX header, so their sequence number is
+#: the receiver's own and must not be used for loss figures.
+STATS_STRUCT = struct.Struct("<IIIIIHBB")
+STATS_SIZE = STATS_STRUCT.size  # 24
 
 #: fw major/minor/patch u8 x3, channel u8, mac 6s, frame mode u8, target u8
 HELLO_STRUCT = struct.Struct("<BBBB6sBB")
@@ -313,6 +319,8 @@ class CsiFrame:
 @dataclass(frozen=True, slots=True)
 class StatsFrame:
     dropped_frames: int
+    rejected_frames: int
+    unparsed_frames: int
     uptime_ms: int
     rx_frames: int
     rx_rate_cps: int

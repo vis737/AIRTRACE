@@ -68,16 +68,24 @@ Total on the wire: `6 + 13 + 128 + 2 = 149 bytes`.
   dropped in Python only (`features.drop_null_subcarriers`), so a corrected
   table never invalidates recorded data.
 
-### 1.3 STATS frame (0x02), 16 bytes
+### 1.3 STATS frame (0x02), 24 bytes, sent at 1 Hz
 
 ```
-0  4   dropped_frames   uint32  frames lost because the TX queue was full
-4  4   uptime_ms        uint32
-8  4   rx_frames        uint32  CSI frames forwarded
-12 2   rx_rate_cps      uint16  achieved frames/s, refreshed every second
-14 1   channel          uint8
-15 1   frame_mode       0 = binary, 1 = text
+0  4   dropped_frames   uint32  frames lost because the RX queue was full
+4  4   rejected_frames  uint32  CSI callbacks refused: len != 128 or wrong sender MAC
+8  4   unparsed_frames  uint32  frames whose payload carried no TX header (local seq used)
+12 4   uptime_ms        uint32
+16 4   rx_frames        uint32  CSI frames forwarded
+20 2   rx_rate_cps      uint16  frames forwarded in the last second
+22 1   channel          uint8
+23 1   frame_mode       0 = binary, 1 = text
 ```
+
+`rejected_frames` is the data-integrity counter the user asked for: a callback
+with the wrong length or the wrong sender is dropped and counted, never accepted
+silently. `unparsed_frames` is a bring-up signal: when it is not zero, the RX
+could not find `ATX1` in the 802.11 payload and used its own sequence counter, so
+the loss figure from those frames is not meaningful.
 
 ### 1.4 HELLO frame (0x03), 12 bytes, sent once after boot and on request
 
@@ -98,7 +106,7 @@ ASCII, values separated by single spaces:
 
 ```
 ATCSI <seq> <rx_ts_us> <rssi> <noise_floor> <channel> <len> <hex>
-ATSTATS <dropped> <uptime_ms> <rx_frames> <rate_cps> <channel>
+ATSTATS <dropped> <rejected> <unparsed> <uptime_ms> <rx_frames> <rate_cps> <channel> <mode>
 ATHELLO <major>.<minor>.<patch> <channel> <mac> <mode> <target>
 ```
 
@@ -136,8 +144,10 @@ from one link. Pipeline, per window:
 
 1. `int8 -> complex` using imaginary-first pairs; `amplitude = sqrt(im^2 + re^2)`.
 2. Drop `NULL_SUBCARRIER_INDICES` when `drop_null_subcarriers` is true (52 kept).
-3. Per-subcarrier Hampel filter over time (window 7, 3.0 scaled-MAD), replacing
-   outliers with the local median.
+3. Per-subcarrier Hampel filter over time: window 7 **truncated at the edges**
+   (never padded), local median, `MAD * 1.4826` scale, replace when
+   `|x - median| > 3.0 * 1.4826 * MAD`. A window whose MAD is 0 is left untouched
+   (an all-equal window carries no scale to judge against).
 4. Blocks, concatenated in this fixed order:
 
 | # | Block | Length | Definition |
@@ -149,6 +159,18 @@ from one link. Pipeline, per window:
 | 5 | `variance_energy` | 3 | mean subcarrier variance, mean abs temporal diff, RSSI variance |
 | 6 | `rssi_stats` | 5 | mean, std, min, max, least-squares slope per packet (dB/packet) |
 | 7 | `packet_rate_stats` | 5 | mean pps, std pps, mean inter-arrival ms, std inter-arrival ms, loss ratio |
+
+Precise definitions, because these were the numbers a golden test pins:
+
+* Block 5 middle entry is `mean(|x[t] - x[t-1]|)` over **all** frame/subcarrier
+  pairs, not a per-subcarrier mean of means.
+* Block 6 slope is a least-squares fit of RSSI against packet index, in dB/packet;
+  it is `0.0` for a single frame or a constant series.
+* Block 7 instantaneous pps is `1e6 / delta_us` per consecutive pair of
+  `rx_ts_us` values, with deltas clamped to at least 1 µs; the arrival statistics
+  therefore use the **receive** clock only. Loss ratio is
+  `1 - n / (max_seq - min_seq + 1)` over the window, clamped at 0.
+* Std everywhere is the population standard deviation (`ddof=0`).
 
 Total vector length: **221** with the default null-subcarrier setting (169 when
 nulls are kept). Length is asserted in tests.

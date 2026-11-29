@@ -36,7 +36,15 @@ def test_csi_roundtrip_is_identical() -> None:
 
 
 def test_stats_and_hello_roundtrip() -> None:
-    stats = StatsFrame(dropped_frames=3, uptime_ms=1234, rx_frames=99, rx_rate_cps=97, channel=6)
+    stats = StatsFrame(
+        dropped_frames=3,
+        rejected_frames=5,
+        unparsed_frames=1,
+        uptime_ms=1234,
+        rx_frames=99,
+        rx_rate_cps=97,
+        channel=6,
+    )
     assert decode_frame(encode_frame(stats)) == stats
 
     hello = HelloFrame(
@@ -138,8 +146,18 @@ def test_text_mode_roundtrip() -> None:
     line = format_text_line(frame)
     assert parse_text_line(line) == frame
 
-    stats = StatsFrame(dropped_frames=0, uptime_ms=10, rx_frames=2, rx_rate_cps=99, channel=6)
-    assert parse_text_line(format_text_line(stats)).rx_rate_cps == 99
+    stats = StatsFrame(
+        dropped_frames=0,
+        rejected_frames=0,
+        unparsed_frames=0,
+        uptime_ms=10,
+        rx_frames=2,
+        rx_rate_cps=99,
+        channel=6,
+    )
+    parsed_stats = parse_text_line(format_text_line(stats))
+    assert parsed_stats.rx_rate_cps == 99
+    assert parsed_stats == stats
 
     hello = HelloFrame(fw_major=1, fw_minor=0, fw_patch=0, channel=6, sta_mac="24:0a:c4:11:22:33")
     parsed = parse_text_line(format_text_line(hello))
