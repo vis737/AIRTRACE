@@ -97,6 +97,7 @@ def test_ws_contract_is_complete() -> None:
         "activity",
         "position",
         "heatmap",
+        "waterfall",
         "aps",
         "alerts",
         "health",

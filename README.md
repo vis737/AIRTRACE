@@ -29,6 +29,7 @@ cannot measure angle, so position comes from fingerprinting, never from bearing.
 | `models/supplied/` | benchmark prototypes (public datasets), pinned by checksum |
 | `models/trained/` | models trained on this room's data, each with a JSON sidecar |
 | `docs/` | contracts, model contracts, setup, architecture, demo, limitations |
+| `reports/` | generated metrics and dashboard screenshots |
 | `legacy/` | the earlier prototype, archived and excluded from the build |
 
 ## Quickstart
@@ -38,7 +39,14 @@ py -3.12 -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
 python tasks.py test
 python tasks.py inspect-models
+python tasks.py run-sim          # then open http://127.0.0.1:8000
 ```
+
+![AirTrace dashboard running on simulated data](reports/dashboard_m2.png)
+
+The screenshot is the M2 dashboard on simulated CSI: to-scale room, floor
+heatmap with measured-cell dots, link and presence panels, CSI waterfall, AP
+table and security alerts, with the SIMULATED badge visible at all times.
 
 On the Pi, use `.venv/bin/python` and `python3.12`. Full instructions, including
 the ESP-IDF pin, serial permissions and the offline dashboard policy, are in
@@ -50,7 +58,8 @@ the ESP-IDF pin, serial permissions and the offline dashboard policy, are in
   and REST contracts, coordinates, config keys.
 * `docs/MODEL_CONTRACTS.md` - what each supplied artifact expects and whether an
   ESP32 can produce it.
-* `docs/SETUP.md` - environment, toolchain, permissions.
+* `docs/SETUP.md` - environment, toolchain, permissions, offline policy.
+* `docs/ARCHITECTURE.md` - data flow, module boundaries, design decisions.
 * `docs/KNOWN_LIMITATIONS.md` - every gap and every unverified item.
 
 ## Honesty policy

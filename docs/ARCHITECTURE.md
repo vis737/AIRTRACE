@@ -1,0 +1,99 @@
+# Architecture
+
+AirTrace runs on one Raspberry Pi 4B. Two ESP32 DevKit V1 boards provide a single
+Wi-Fi link; the Pi does the parsing, the statistics, the models and the dashboard.
+
+```
+TX (ESP-NOW, HT20, MCS0, fixed channel)
+   │  broadcast, no encryption
+   ▼
+RX (CSI callback: memcpy into a queue item and return; writer task frames UART)
+   │  USB-UART, 921600 8N1, [0xA5 0x5A][ver][type][len][payload][CRC16]
+   ▼
+serial_reader  ──►  protocol.FrameParser  ──►  recorder (.bin + .jsonl)
+   │                      │
+   │                      ├──► replay (tools/replay.py, M3)
+   │                      ▼
+   └──────────────►  features (amplitude / window / feature v1)  ──►  inference
+                          │                                            │
+                          ▼                                            ▼
+                    presence (rule-based)                      spatial model (Mode A)
+                          │                                            │
+                          └──────────────► RuntimeState ◄──────────────┘
+                                                │
+                                     api.py WebSocket @ 2 Hz
+                                                │
+                                     dashboard/ (static three.js)
+```
+
+## Modules
+
+| Module | Responsibility | Must not |
+|---|---|---|
+| `backend/contracts.py` | every shared constant: frame layout, CRC, CSI geometry, subcarrier tables, feature version, WS keys, zones, coordinate mapping | contain I/O or fitted state |
+| `backend/config.py` | validate `config.yaml`, reject unknown keys | invent defaults that hide a typo |
+| `backend/protocol.py` | encode/decode frames, resynchronising stream parser, text mode | raise on bad input; the stream must survive one corrupt byte |
+| `backend/features.py` | CSI bytes → complex → amplitude; window helpers; `extract_features` (M3) | fit anything or read files |
+| `backend/presence.py` | empty-room baseline, adaptive threshold, hysteresis, motion score 0-100 | need training data |
+| `backend/spatial_model.py` | Mode A grid regression, per-cell confidence, dead zones with advice | claim a position |
+| `backend/security.py` | AP rules against the authorized set, stable alerts, evidence text | claim proof of attack |
+| `backend/simulator.py` | deterministic physics + scripted scenario + deliberate faults, emitting real `CsiFrame`s | emit `source="live"` |
+| `backend/state.py` | rolling window, link stats, presence/security/heatmap assembly, one snapshot | fabricate a field it has no evidence for |
+| `backend/schemas.py` | the WS payload as validated models | drift from the dashboard |
+| `backend/api.py` | REST + WebSocket + static dashboard, broadcast loop | block the loop on slow clients |
+| `backend/main.py` | CLI (`--simulate`, host, port) | contain business logic |
+| `backend/provenance.py` | refuse metrics from simulated/replayed frames | be bypassable by a flag |
+| `backend/model_loader.py` | verify SHA256 of supplied artifacts before unpickling | load an unlisted file |
+
+## Design decisions worth defending
+
+1. **One shared `CsiFrame`.** The simulator, the parser and replay all produce the
+   same dataclass (defined in `contracts.py`). The dashboard demo therefore
+   exercises the real pipeline, and a divergence is a type error rather than a
+   silent behaviour change. `source` is part of the dataclass, so provenance
+   cannot be lost by forgetting a field.
+2. **The contract is generated for the browser.** The dashboard has no build step,
+   so `tools/gen_contracts.py` renders `dashboard/js/contracts.js` from Python and
+   the test suite fails when it is stale. Room size, channel, key names, the
+   subcarrier tables and `toThree()` exist once.
+3. **Simulation is a source, not a mock.** It produces frames, scans and a survey
+   through the same code paths; only `source` differs. That is what makes
+   `python tasks.py run-sim` a real integration test.
+4. **Mode A is a map, Mode C is a zone.** The heatmap is signal strength in dBm
+   with an uncertainty map and a measured mask; a position exists only when a
+   trained model does, and it is labelled experimental. There is no bearing,
+   angle or radar field anywhere in the contract.
+5. **Presence ships rule-based.** An empty-room baseline plus hysteresis works
+   with no training and no dataset mismatch; the supplied classifiers expect
+   feature vectors an ESP32 cannot reproduce, so they stay reference material.
+6. **Security rules are pure functions over observations.** They are unit-testable
+   without hardware, produce evidence text, dedupe by `(rule, bssid)` with stable
+   ids, and expire. The disclaimer is part of the payload, not the HTML.
+7. **Failures are visible.** The simulator can be told to drop packets, stall or
+   disconnect; the dashboard shows stale/disconnected overlays; the headless check
+   asserts both the overlay and the rendered pixels.
+
+## Milestone staging
+
+| Milestone | State |
+|---|---|
+| M1 | contracts, config, model inspection, verification harness |
+| M2 | simulator, protocol, presence, security, spatial model, API, dashboard, headless check |
+| M3 | firmware TX/RX, `serial_reader`, `features.extract_features`, recorder, replay |
+| M4 | collection, training, evaluation, leakage audit |
+| M5 | live inference, calibration flow, smoothing |
+| M6 | AP scanner on the Pi, alert UI verification |
+| M7 | docs, demo script, final report |
+
+`backend/features.py` currently exposes only the decode helpers; the versioned
+feature vector arrives with M3 and must implement §2 of `docs/CONTRACTS.md`
+exactly, or bump `FEATURE_VERSION`.
+
+## Threads and tasks
+
+* One asyncio loop. A 20 ms timer advances the source, ingests frames and updates
+  state; a separate 2 Hz schedule builds, validates and broadcasts the snapshot.
+* The CSI callback on the RX board does no formatting or I/O: it copies into a
+  queue item. The UART writer task is the only code that touches the port.
+* WebSocket clients are a set; a failing send removes the client instead of
+  stalling the loop.

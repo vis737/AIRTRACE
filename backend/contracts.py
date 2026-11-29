@@ -17,7 +17,9 @@ Authorities used:
 
 from __future__ import annotations
 
+import math
 import struct
+from dataclasses import dataclass
 from enum import IntEnum
 
 from backend.config import RoomConfig
@@ -150,6 +152,7 @@ WS_TOP_LEVEL_KEYS: tuple[str, ...] = (
     "activity",
     "position",
     "heatmap",
+    "waterfall",
     "aps",
     "alerts",
     "health",
@@ -221,3 +224,123 @@ def grid_cells(room: RoomConfig) -> list[dict[str, float | int]]:
 def cell_count(room: RoomConfig) -> int:
     columns, rows = grid_dimensions(room)
     return columns * rows
+
+
+# --------------------------------------------------------------------------- #
+# Zones (Mode C predicts a zone, never a point)
+# --------------------------------------------------------------------------- #
+
+#: Rows are lettered from y = 0, columns numbered from x = 0, e.g. "B2".
+ZONE_ROW_LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def zone_dimensions(room: RoomConfig) -> tuple[int, int]:
+    """Zone grid size as ``(columns, rows)``; edge zones may be narrower."""
+    columns = max(1, math.ceil(room.width_m / room.zone_width_m))
+    rows = max(1, math.ceil(room.depth_m / room.zone_depth_m))
+    return columns, rows
+
+
+def zone_of(room: RoomConfig, x: float, y: float) -> str:
+    """Stable zone name for a room coordinate."""
+    columns, rows = zone_dimensions(room)
+    column = min(columns - 1, max(0, int(x // room.zone_width_m)))
+    row = min(rows - 1, max(0, int(y // room.zone_depth_m)))
+    return f"{ZONE_ROW_LABELS[row]}{column + 1}"
+
+
+def zone_centres(room: RoomConfig) -> list[dict[str, str | float]]:
+    columns, rows = zone_dimensions(room)
+    centres: list[dict[str, str | float]] = []
+    for row in range(rows):
+        for column in range(columns):
+            width = min(room.zone_width_m, room.width_m - column * room.zone_width_m)
+            depth = min(room.zone_depth_m, room.depth_m - row * room.zone_depth_m)
+            centres.append(
+                {
+                    "zone": f"{ZONE_ROW_LABELS[row]}{column + 1}",
+                    "x": column * room.zone_width_m + width / 2,
+                    "y": row * room.zone_depth_m + depth / 2,
+                }
+            )
+    return centres
+
+
+# --------------------------------------------------------------------------- #
+# Frames: one shared dataclass set, imported by the simulator and the parser
+# --------------------------------------------------------------------------- #
+
+SOURCE_LIVE = "live"
+SOURCE_SIMULATED = "simulated"
+SOURCE_REPLAY = "replay"
+SOURCES: tuple[str, ...] = (SOURCE_LIVE, SOURCE_SIMULATED, SOURCE_REPLAY)
+
+
+@dataclass(frozen=True, slots=True)
+class CsiFrame:
+    """One CSI packet, exactly as the RX board sends it.
+
+    ``source`` travels with the data so a simulated or replayed frame can never be
+    mistaken for a measurement further down the pipeline.
+    """
+
+    seq: int
+    rx_ts_us: int
+    rssi: int
+    noise_floor: int
+    channel: int
+    csi: bytes
+    source: str = SOURCE_LIVE
+
+    def __post_init__(self) -> None:
+        if len(self.csi) != CSI_BYTES:
+            raise ValueError(f"CSI buffer must be {CSI_BYTES} bytes, got {len(self.csi)}")
+        if self.source not in SOURCES:
+            raise ValueError(f"unknown source {self.source!r}")
+        if not -128 <= self.rssi <= 127:
+            raise ValueError("rssi out of int8 range")
+
+    @property
+    def is_measurement(self) -> bool:
+        return self.source == SOURCE_LIVE
+
+    def iq(self) -> tuple[complex, ...]:
+        """Per-subcarrier complex values, imaginary first as the wire sends them."""
+        data = self.csi
+        return tuple(complex(data[2 * i + 1], data[2 * i]) for i in range(CSI_SUBCARRIERS))
+
+
+@dataclass(frozen=True, slots=True)
+class StatsFrame:
+    dropped_frames: int
+    uptime_ms: int
+    rx_frames: int
+    rx_rate_cps: int
+    channel: int
+    frame_mode: int = FRAME_MODE_BINARY
+    source: str = SOURCE_LIVE
+
+    def __post_init__(self) -> None:
+        if self.source not in SOURCES:
+            raise ValueError(f"unknown source {self.source!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class HelloFrame:
+    fw_major: int
+    fw_minor: int
+    fw_patch: int
+    channel: int
+    sta_mac: str
+    frame_mode: int = FRAME_MODE_BINARY
+    target_id: int = 0
+    source: str = SOURCE_LIVE
+
+    def __post_init__(self) -> None:
+        if self.source not in SOURCES:
+            raise ValueError(f"unknown source {self.source!r}")
+        if len(bytes.fromhex(self.sta_mac.replace(":", ""))) != 6:
+            raise ValueError("sta_mac must be a 6-byte MAC address")
+
+
+Frame = CsiFrame | StatsFrame | HelloFrame

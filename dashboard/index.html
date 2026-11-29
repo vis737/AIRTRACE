@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AirTrace</title>
+    <link rel="stylesheet" href="./css/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three/three.module.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-name">AirTrace</span>
+        <span class="brand-sub">wireless environment mapping</span>
+      </div>
+      <div class="controls">
+        <div class="mode-switch" role="group" aria-label="Operating mode">
+          <button type="button" data-mode="A" class="mode-btn" aria-pressed="false">A · map</button>
+          <button type="button" data-mode="B" class="mode-btn" aria-pressed="false">B · sense</button>
+          <button type="button" data-mode="C" class="mode-btn" aria-pressed="false">C · locate</button>
+        </div>
+        <span id="source-badge" class="badge badge-unknown">…</span>
+        <button type="button" id="axes-toggle" class="ghost-btn" aria-pressed="false">Axes</button>
+        <button type="button" id="confidence-toggle" class="ghost-btn" aria-pressed="false">
+          Confidence
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <section id="viewport" aria-label="3D room view">
+        <canvas id="scene"></canvas>
+        <div id="webgl-error" class="fatal" hidden>
+          <h2>WebGL is unavailable</h2>
+          <p>
+            This browser could not create a WebGL context, so the 3D room cannot be drawn. The
+            panels on the right keep working. Try enabling hardware acceleration, or open the
+            dashboard in another browser.
+          </p>
+        </div>
+        <div id="overlay-stale" class="overlay" hidden>
+          <strong>Stale data</strong>
+          <span id="stale-detail">no frames from the receiver</span>
+        </div>
+        <div id="overlay-disconnected" class="overlay overlay-alarm" hidden>
+          <strong>Disconnected</strong>
+          <span>retrying the stream…</span>
+        </div>
+        <div class="legend">
+          <div class="legend-title" id="legend-title">RSSI</div>
+          <canvas id="legend-bar" width="180" height="10"></canvas>
+          <div class="legend-scale"><span id="legend-min">-90</span><span id="legend-max">-40</span></div>
+          <div class="legend-note">predicted cells are shaded; dots are measured</div>
+        </div>
+      </section>
+
+      <aside id="panels">
+        <section class="card">
+          <h2>Link</h2>
+          <div class="row">
+            <div class="metric"><span class="metric-value" id="metric-rssi">–</span><span class="metric-unit">dBm</span></div>
+            <div class="metric small"><span class="metric-value" id="metric-pps">0</span><span class="metric-unit">pps</span></div>
+            <div class="metric small"><span class="metric-value" id="metric-loss">0</span><span class="metric-unit">% loss</span></div>
+          </div>
+          <canvas id="chart-rssi" class="chart" height="90" aria-label="RSSI over the last 60 seconds"></canvas>
+          <div class="hint" id="link-hint">channel – · age –</div>
+        </section>
+
+        <section class="card">
+          <h2>Presence</h2>
+          <div class="row">
+            <div class="pill" id="presence-pill">waiting</div>
+            <div class="hint" id="presence-hint">calibrating the empty room…</div>
+          </div>
+          <div class="meter" role="img" aria-label="motion score">
+            <div class="meter-fill" id="motion-fill"></div>
+          </div>
+          <div class="hint"><span id="motion-score">0</span>/100 motion</div>
+        </section>
+
+        <section class="card">
+          <h2>Activity</h2>
+          <div class="row"><span id="activity-label">unavailable</span></div>
+          <div class="hint" id="activity-reason"></div>
+        </section>
+
+        <section class="card">
+          <h2>Estimated position <span class="tag-experimental">experimental</span></h2>
+          <div class="row"><span id="position-value">unavailable</span></div>
+          <div class="hint" id="position-hint">
+            fingerprinting needs a model trained on this room; a single link is coarse
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>CSI waterfall</h2>
+          <canvas id="chart-waterfall" class="chart" height="130" aria-label="CSI amplitude waterfall"></canvas>
+          <div class="hint">52 used subcarriers × last 30 s</div>
+        </section>
+
+        <section class="card">
+          <h2>Dead zones</h2>
+          <ul id="dead-zone-list" class="list"></ul>
+        </section>
+
+        <section class="card">
+          <h2>Access points</h2>
+          <table class="ap-table">
+            <thead>
+              <tr>
+                <th><button type="button" data-sort="ssid">SSID</button></th>
+                <th><button type="button" data-sort="bssid">BSSID</button></th>
+                <th><button type="button" data-sort="channel">Ch</button></th>
+                <th><button type="button" data-sort="security">Security</button></th>
+                <th><button type="button" data-sort="rssi">RSSI</button></th>
+              </tr>
+            </thead>
+            <tbody id="ap-rows"></tbody>
+          </table>
+          <div class="hint">flags potentially suspicious APs; not proof of attack</div>
+        </section>
+
+        <section class="card">
+          <h2>Alerts</h2>
+          <ul id="alert-list" class="alerts"></ul>
+        </section>
+      </aside>
+    </main>
+
+    <footer>
+      <span id="footer-disclaimer">Position estimated by fingerprinting. ESP32 cannot sense direction.</span>
+      <span class="footer-meta" id="footer-meta">schema 1</span>
+    </footer>
+
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>

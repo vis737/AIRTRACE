@@ -173,13 +173,20 @@ Rules:
   "presence": {"present": true, "motion_score": 42},
   "activity": {"label": "walking", "status": "ok"},
   "position": {"x": 3.1, "y": 2.2, "zone": "C3", "confidence": 0.41, "experimental": true},
-  "heatmap":  {"cells": [[-42.1]], "confidence": [[0.8]], "measured": [[true]]},
+  "heatmap":  {"cells": [[-42.1]], "confidence": [[0.8]], "measured": [[true]],
+               "dead_zones": [{"row": 0, "col": 0, "x": 0.5, "y": 0.5,
+                                "rssi": -84.2, "advice": "Very weak: ..."}],
+               "method": "extra_trees", "cell_size_m": 1.0},
+  "waterfall": {"rows": 52, "cols": 60, "values": [[31, 33]]},
   "aps":      [{"ssid": "LabNet", "bssid": "aa:bb:cc:dd:ee:01", "channel": 6,
                 "security": "WPA2", "rssi": -51, "first_seen": "...", "last_seen": "..."}],
   "alerts":   [{"id": "uuid", "severity": "high", "rule": "evil_twin",
                 "evidence": "...", "first_seen": "...", "last_seen": "...",
                 "acknowledged": false}],
-  "health":   {"serial": "ok", "models": {"activity": "unavailable"}, "uptime_s": 412}
+  "health":   {"serial": "ok", "uptime_s": 412, "calibrated": true, "scan_age_s": 3.2,
+               "upstream_errors": 0, "models": {"presence": "rule_based",
+               "activity": "unavailable", "localization": "no_trained_model"},
+               "scenario": null, "impairment": null}
 }
 ```
 
@@ -195,6 +202,13 @@ Rules:
   label `experimental, single-link, coarse` whenever it is set.
 * With no trained spatial model, `heatmap` matrices are `null` rather than a
   fabricated map, and `position` is `null`.
+* `waterfall.values` is the last 60 CSI frames' amplitudes for the 52 used
+  subcarriers, clipped to 0-127. It is the only high-volume field (about 12 kB at
+  2 Hz) and exists so the UI can show subcarrier history without a second socket.
+* `dead_zones` is `[]` when the map is healthy, and each entry carries an
+  actionable sentence rather than just a number.
+* Every snapshot is validated against `backend/schemas.py` **before** it is sent,
+  so a renamed key fails in the test suite and on the wire, not silently in the UI.
 
 ## 4. REST surface
 
@@ -208,8 +222,10 @@ Rules:
 | GET | `/api/models` | supplied + trained model registry with compatibility status |
 | POST | `/api/calibrate/empty` | record the empty-room baseline for N seconds |
 | POST | `/api/mode` | switch mode A/B/C |
-| POST | `/api/survey/start` | begin a Mode A survey session |
-| POST | `/api/survey/stop` | end the survey and fit the spatial model |
+| POST | `/api/survey/start` | begin recording the current cell |
+| POST | `/api/survey/stop` | fit the spatial model from the recorded cells |
+| POST | `/api/alerts/ack` | `{"id": "..."}`; marks one alert acknowledged |
+| POST | `/api/simulate/impairment` | `{"kind": "dropout|stale|loss_burst|none", "seconds": 4}`; simulated source only, so the degraded UI states can be checked on demand |
 
 ## 5. Coordinates
 
@@ -225,6 +241,13 @@ three.z = y - D/2
 `contracts.room_to_three()` is the Python implementation, `toThree()` in the
 generated `dashboard/js/contracts.js` is the JavaScript one, and both are covered
 by tests (room centre -> origin, height -> three.y).
+
+### Zones
+
+Mode C predicts a **zone**, never a point: rows are lettered from `y = 0`, columns
+numbered from `x = 0` (`A1` … `C3`), sized by `room.zone_width_m` /
+`room.zone_depth_m` (2 × 2 m → 3 × 3 = 9 classes here, edge zones narrower).
+`zone_of()` and `zone_centres()` in `contracts.py` are the only definitions.
 
 ## 6. Configuration keys
 
@@ -254,3 +277,7 @@ rejected by `backend/config.py`.
   HTML, so they cannot be dropped in a refactor.
 * Simulated, replayed and live data share one payload shape; only `source`
   differs, so a demo cannot accidentally present simulation as measurement.
+* Every `CsiFrame`, `StatsFrame` and `HelloFrame` carries `source`, and the
+  dataclass rejects an unknown value. `backend/provenance.py` refuses to produce
+  metrics from anything but `live` frames, and any report built from replay must
+  say so in its own heading.

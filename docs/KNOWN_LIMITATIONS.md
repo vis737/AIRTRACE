@@ -31,11 +31,15 @@ Status legend: `open` (not done), `blocked` (needs hardware / data / decision),
 
 | ID | Limitation | Status | Closes when |
 |---|---|---|---|
-| SW-1 | `tasks.py` has no `run`/`run-sim` yet; those arrive with `backend/main.py` in M2. | open | M2 |
-| SW-2 | The AP scanner's real path (`nmcli`/`iw`) cannot be exercised on the Windows development machine; only its parsing is unit-tested with recorded output. | unverified | Real scan on the Pi (M6) |
-| SW-3 | No 3D dashboard exists yet; `dashboard/` currently contains only the generated contract module. | open | M2 |
-| SW-4 | Python 3.14 cannot install scikit-learn 1.6.1; the project uses 3.12. This is a deliberate pin, not a bug. | open | Accepted; documented in `docs/SETUP.md` |
-| SW-5 | `legacy/` holds the earlier prototype (FastAPI + SQLite + React). It is archived for reference only and is not part of the build, the tests or the deployment. | open | Never; delete when the report is submitted |
+| SW-1 | `python tasks.py run` serves the API and dashboard but has no frame source yet: `serial_reader` lands in M3, so the UI shows the disconnected state. `run-sim` is fully functional. | unverified | M3 |
+| SW-2 | The AP scanner's real path (`nmcli`/`iw`) does not exist yet; M2 feeds AP observations from the simulator into the security rules. | unverified | Real scan on the Pi (M6) |
+| SW-3 | There is no estimated-position marker to look at: `position` is `null` until a model trained on this room exists (M4/M5). The marker, trail and confidence ring are implemented but have never been exercised with a real payload. | blocked | M5 |
+| SW-4 | The heatmap needs a survey. `run-sim` fits one from the simulator's own survey (labelled simulated); in live mode `POST /api/survey/start` records only the cell the RX is currently in, so a full map needs the collector CLI in M4. | open | M4 |
+| SW-5 | The dashboard was verified at 1440×900 in headless Chromium only. The responsive layout below 980 px and the WebGL-failure panel have not been seen on a real projector or the Pi's browser. | unverified | Bench/demo check |
+| SW-6 | `tools/browser_check.py` needs Playwright and its Chromium (about 150 MB) plus the `--enable-unsafe-swiftshader` flag for headless WebGL. The Pi demo does not need either. | open | Accepted |
+| SW-7 | Python 3.14 cannot install scikit-learn 1.6.1; the project uses 3.12. This is a deliberate pin, not a bug. | open | Accepted; documented in `docs/SETUP.md` |
+| SW-8 | `legacy/` holds the earlier prototype (FastAPI + SQLite + React). It is archived for reference only and is not part of the build, the tests or the deployment. | open | Never; delete when the report is submitted |
+| SW-9 | Replay mode (`source="replay"`) is in the contract and the dataclass, and `provenance` already refuses metrics from it, but no reader exists until M3. | open | M3 |
 
 ## Claims deliberately not made
 

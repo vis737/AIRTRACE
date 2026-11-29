@@ -23,10 +23,10 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import joblib  # noqa: E402
 import sklearn  # noqa: E402
 
 from backend.config import PROJECT_ROOT, get_config  # noqa: E402
+from backend.model_loader import ModelIntegrityError, load_supplied  # noqa: E402
 
 DOC_PATH = PROJECT_ROOT / "docs" / "MODEL_CONTRACTS.md"
 BEGIN = "<!-- BEGIN INSPECTION -->"
@@ -132,7 +132,12 @@ def _describe_estimator(obj: Any, info: ModelInfo, prefix: str = "") -> None:
 def inspect_artifact(path: Path) -> ModelInfo:
     info = ModelInfo(path=path.as_posix())
     try:
-        loaded = joblib.load(path)
+        # Checksum first: joblib.load unpickles, so a tampered artifact is refused
+        # before its code can run.
+        loaded = load_supplied(path)
+    except ModelIntegrityError as exc:
+        info.error = f"integrity: {exc}"
+        return info
     except Exception as exc:  # noqa: BLE001 - load errors are the point
         info.error = f"{type(exc).__name__}: {exc}"
         info.traceback = traceback.format_exc(limit=4)

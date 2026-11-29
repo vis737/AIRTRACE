@@ -27,6 +27,14 @@ class RoomConfig(_Section):
     depth_m: float = Field(gt=0)
     height_m: float = Field(gt=0)
     grid_cell_m: float = Field(gt=0)
+    zone_width_m: float = Field(gt=0)
+    zone_depth_m: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _zones_fit_room(self) -> RoomConfig:
+        if self.zone_width_m > self.width_m or self.zone_depth_m > self.depth_m:
+            raise ValueError("zone size cannot exceed the room dimensions")
+        return self
 
 
 class PointConfig(_Section):
@@ -134,10 +142,33 @@ class PathsConfig(_Section):
         return path if path.is_absolute() else PROJECT_ROOT / path
 
 
+class ScenarioConfig(_Section):
+    """Scripted demo timeline, in seconds from stream start."""
+
+    empty_s: float = Field(gt=0)
+    occupied_s: float = Field(gt=0)
+    evil_twin_at_s: float = Field(gt=0)
+
+
+class ImpairmentConfig(_Section):
+    """Deliberate simulator faults, so the UI's degraded states are real."""
+
+    rssi_noise_db: float = Field(ge=0)
+    loss_burst_every_s: float = Field(gt=0)
+    loss_burst_seconds: float = Field(ge=0)
+    loss_burst_ratio: float = Field(ge=0, le=1)
+    dropout_at_s: float = Field(ge=0)
+    dropout_seconds: float = Field(ge=0)
+    stale_at_s: float = Field(ge=0)
+    stale_seconds: float = Field(ge=0)
+
+
 class SimulatorConfig(_Section):
     seed: int
     evil_twin: bool
     motion_cycle_s: float = Field(gt=0)
+    scenario: ScenarioConfig
+    impairments: ImpairmentConfig
 
 
 class AppConfig(_Section):

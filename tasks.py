@@ -9,7 +9,8 @@ Works identically in Git Bash on Windows and on the Raspberry Pi:
     python tasks.py copy-models
     python tasks.py inspect-models
 
-``run`` and ``run-sim`` are added with the backend entry point in M2.
+``run-sim`` needs no hardware; ``run`` waits for the serial reader that lands in M3
+and serves the disconnected state until then.
 """
 
 from __future__ import annotations
@@ -42,6 +43,9 @@ COMMANDS: dict[str, list[list[str]]] = {
     "check-contracts": [[sys.executable, "tools/gen_contracts.py", "--check"]],
     "copy-models": [[sys.executable, "tools/copy_supplied_models.py"]],
     "inspect-models": [[sys.executable, "tools/inspect_models.py"]],
+    "run": [[sys.executable, "-m", "backend.main"]],
+    "run-sim": [[sys.executable, "-m", "backend.main", "--simulate"]],
+    "browser-check": [[sys.executable, "tools/browser_check.py"]],
 }
 
 

@@ -27,12 +27,15 @@ One cross-platform entry point replaces a Makefile:
 python tasks.py test
 python tasks.py lint
 python tasks.py fmt
+python tasks.py run                # API + dashboard (live source arrives in M3)
+python tasks.py run-sim            # API + dashboard, simulated CSI, no hardware
+python tasks.py browser-check      # headless render + console-error check
 python tasks.py contracts          # regenerate dashboard/js/contracts.js
 python tasks.py copy-models        # copy the supplied bundle + write checksums
 python tasks.py inspect-models     # refresh docs/MODEL_CONTRACTS.md
 ```
 
-`run` and `run-sim` are added with the backend entry point in M2.
+Then open `http://127.0.0.1:8000`.
 
 ## 3. ESP-IDF (firmware)
 
@@ -96,9 +99,24 @@ CSI stream.
 
 ## 6. Dashboard assets
 
-three.js is **vendored** under `dashboard/vendor/three/` at one pinned version,
-with its licence file. There are no external requests at runtime, so the
-dashboard works on a LAN with no internet. No build step and no `npm install`.
+three.js **r169** (`three@0.169.0`) is vendored under `dashboard/vendor/three/`
+as `three.module.js` plus `OrbitControls.js`, with its MIT licence. There are no
+external requests at runtime, so the dashboard works on a LAN with no internet.
+No build step and no `npm install`; the import map in `index.html` resolves
+`three` to the local file.
+
+### Headless verification (development only)
+
+```bash
+.venv/Scripts/python -m playwright install chromium   # once, ~150 MB
+python tasks.py browser-check
+```
+
+It starts the simulator on a loopback port, opens the dashboard in headless
+Chromium, waits for real WebSocket snapshots, asserts the WebGL canvas produced
+non-uniform pixels, forces a dropout to check the stale overlay, fails on any
+console error, and writes `reports/dashboard_m2.png` and
+`reports/dashboard_m2_stale.png`. The Pi does not need Playwright.
 
 ## 7. Offline check
 

@@ -7,6 +7,10 @@ room:
   depth_m: 5.0          # y axis
   height_m: 2.7         # z axis
   grid_cell_m: 1.0      # survey grid pitch -> 6 x 5 = 30 cells
+  # Mode C predicts a zone, never a point. 2 x 2 m gives 3 x 3 = 9 classes
+  # here, which is the only localization accuracy a single link can defend.
+  zone_width_m: 2.0
+  zone_depth_m: 2.0
 
 # Fixed transmitter (broadcast only, not connected to the Pi)
 tx:
@@ -50,7 +54,7 @@ presence:
   baseline_seconds: 20
   onset_sigma: 3.0       # variance must exceed baseline by this many MADs
   release_sigma: 0.8     # hysteresis: falls back below this
-  motion_full_scale: 12.0
+  motion_full_scale: 4.0
 
 spatial:
   model: extra_trees     # extra_trees | idw | knn | gaussian_process
@@ -87,3 +91,18 @@ simulator:
   seed: 7
   evil_twin: true
   motion_cycle_s: 24
+  # Scripted demo: empty room -> person enters -> evil twin appears -> person leaves.
+  scenario:
+    empty_s: 25
+    occupied_s: 65
+    evil_twin_at_s: 60
+  # Deliberate misbehaviour so the stale/disconnected overlays are exercised.
+  impairments:
+    rssi_noise_db: 1.2
+    loss_burst_every_s: 17
+    loss_burst_seconds: 0.8
+    loss_burst_ratio: 0.6
+    dropout_at_s: 150
+    dropout_seconds: 4
+    stale_at_s: 240
+    stale_seconds: 7
