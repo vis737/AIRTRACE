@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -25,6 +26,64 @@ from backend import contracts  # noqa: E402
 from backend.config import PROJECT_ROOT  # noqa: E402
 from backend.features import frame_amplitude  # noqa: E402
 from tools.replay import load_frames  # noqa: E402
+
+#: The null bins must average below this share of the used bins' mean amplitude.
+#: A capture that fails it means the subcarrier table does not describe this board,
+#: and every feature vector built from the recording is describing the wrong bins.
+NULL_RATIO_LIMIT = 0.25
+
+
+@dataclass(frozen=True)
+class NullVerdict:
+    """Whether the DC/guard bins are as flat as ``contracts.py`` claims."""
+
+    passed: bool
+    null_mean: float
+    null_max: float
+    used_mean: float
+    used_min: float
+    ratio: float
+    message: str
+
+
+def null_verdict(means: np.ndarray) -> NullVerdict:
+    """Judge one capture's mean amplitude per subcarrier.
+
+    One definition, used by the recorded-session plot and by the live bench report,
+    so the two cannot disagree about the same capture.
+    """
+    means = np.asarray(means, dtype=float)
+    if means.size != contracts.CSI_SUBCARRIERS:
+        raise ValueError(f"expected {contracts.CSI_SUBCARRIERS} mean amplitudes, got {means.size}")
+    nulls = means[list(contracts.NULL_SUBCARRIER_INDICES)]
+    used = means[list(contracts.USED_SUBCARRIER_INDICES)]
+    null_mean = float(nulls.mean())
+    used_mean = float(used.mean())
+    ratio = null_mean / used_mean if used_mean > 0 else float("inf")
+    if used_mean <= 0:
+        passed = False
+        message = "every subcarrier is zero: no amplitude to judge, check the RX and TX"
+    elif ratio < NULL_RATIO_LIMIT:
+        passed = True
+        message = (
+            f"null bins flat: mean {null_mean:.2f} vs used {used_mean:.2f} "
+            f"(ratio {ratio:.3f} < {NULL_RATIO_LIMIT})"
+        )
+    else:
+        passed = False
+        message = (
+            f"null bins NOT flat: mean {null_mean:.2f} vs used {used_mean:.2f} "
+            f"(ratio {ratio:.2f} >= {NULL_RATIO_LIMIT}); check LLTF_BIN_OFFSET / array order"
+        )
+    return NullVerdict(
+        passed=passed,
+        null_mean=null_mean,
+        null_max=float(nulls.max()),
+        used_mean=used_mean,
+        used_min=float(used.min()),
+        ratio=ratio,
+        message=message,
+    )
 
 
 def mean_amplitude(directory: Path, limit: int | None = None) -> np.ndarray:
@@ -46,16 +105,15 @@ def report(means: np.ndarray) -> str:
             else ("DC" if bin_index == 0 else "guard")
         )
         lines.append(f"{index:5d} {bin_index:4d}  {value:14.2f}  {meaning}")
-    nulls = means[list(contracts.NULL_SUBCARRIER_INDICES)]
-    used = means[list(contracts.USED_SUBCARRIER_INDICES)]
+    verdict = null_verdict(means)
     lines.append("")
-    lines.append(f"null bins  mean {nulls.mean():.2f} max {nulls.max():.2f}")
-    lines.append(f"used bins  mean {used.mean():.2f} min {used.min():.2f}")
+    lines.append(f"null bins  mean {verdict.null_mean:.2f} max {verdict.null_max:.2f}")
+    lines.append(f"used bins  mean {verdict.used_mean:.2f} min {verdict.used_min:.2f}")
     lines.append(
         "verdict: "
         + (
             "null bins look flat - table consistent with this capture"
-            if nulls.mean() < 0.25 * used.mean()
+            if verdict.passed
             else "null bins are NOT flat - check LLTF_BIN_OFFSET / array order"
         )
     )

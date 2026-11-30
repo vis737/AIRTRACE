@@ -89,6 +89,18 @@ Then check these numbers (5 minutes of sitting still is enough):
 | CRC errors | ~0 | baud or cable, then try a lower baud |
 | Loss | < 5 % | move the boards apart or change channel |
 
+The same numbers, in one command (30 s, one table, and it fails any row that is
+outside the table above):
+
+```bash
+python tasks.py bench-report --port COM5
+```
+
+Exit 0 means the link is ready for the survey day. It also prints the
+null-subcarrier verdict, which is the step-5 check: run it in an empty room before
+treating a verdict from this step as final. The output is the `bench report` section
+of the bench log.
+
 ## 5. CSI geometry: 60 s of an empty room
 
 1. Empty room, door closed, both boards still and powered.

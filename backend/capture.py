@@ -13,6 +13,7 @@ if nobody moved while it was recorded.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Literal
 
@@ -28,6 +29,10 @@ Occupancy = Literal["absent", "present"]
 
 ORIENTATIONS: tuple[str, ...] = ("vertical", "horizontal")
 DOOR_STATES: tuple[str, ...] = ("open", "closed", "mixed")
+
+#: Fields that must not change inside one survey day. The room is the measurement,
+#: so a door or a sofa moving halfway through a survey is a different room.
+ROOM_STATE_FIELDS: tuple[str, ...] = ("doors", "furniture")
 
 #: A window whose variability is this many times the session's own median is not
 #: a static capture; the person (or a door, or a fan) moved during it.
@@ -117,6 +122,87 @@ class CaptureProtocol:
         problems = self.errors(room)
         if problems:
             raise CaptureError("; ".join(problems))
+
+
+def _normalise_state(value: str) -> str:
+    """Compare furniture text by meaning, not by spacing or capitalisation."""
+    return " ".join(value.split()).casefold()
+
+
+def _display_state(value: str) -> str:
+    return value.strip() if value.strip() else "(empty)"
+
+
+@dataclass(frozen=True)
+class StateEntry:
+    """One session's room state, for the same-day consistency check."""
+
+    session_id: str
+    day: str
+    capture: CaptureProtocol
+
+
+@dataclass(frozen=True)
+class RoomStateConflict:
+    """A field that differed between sessions recorded on the same day."""
+
+    day: str
+    field: str
+    groups: tuple[tuple[str, tuple[str, ...]], ...]
+
+    def message(self) -> str:
+        detail = " vs ".join(
+            f"{value} in {', '.join(session_ids)}" for value, session_ids in self.groups
+        )
+        return f"{self.day}: {self.field} changed within the survey ({detail})"
+
+
+def compare_room_state(reference: CaptureProtocol, other: CaptureProtocol) -> list[str]:
+    """Door and furniture differences between two sessions, phrased for an operator."""
+    problems: list[str] = []
+    if reference.doors != other.doors:
+        problems.append(f"doors {reference.doors!r} vs {other.doors!r}")
+    if _normalise_state(reference.furniture) != _normalise_state(other.furniture):
+        problems.append(
+            f"furniture {_display_state(reference.furniture)!r} vs "
+            f"{_display_state(other.furniture)!r}"
+        )
+    return problems
+
+
+def room_state_conflicts(entries: Sequence[StateEntry]) -> list[RoomStateConflict]:
+    """Conflicts inside one day, never between days.
+
+    Day-to-day change is expected - that is exactly what the sealed day measures. A
+    change *inside* one survey is not: the model would learn the change as if it
+    were geometry, and no later analysis can separate the two again.
+    """
+    by_day: dict[str, list[StateEntry]] = {}
+    for entry in entries:
+        by_day.setdefault(entry.day or "(no day)", []).append(entry)
+
+    conflicts: list[RoomStateConflict] = []
+    for day, group in by_day.items():
+        for field in ROOM_STATE_FIELDS:
+            buckets: dict[str, tuple[str, list[str]]] = {}
+            for entry in group:
+                raw = str(getattr(entry.capture, field))
+                display, session_ids = buckets.setdefault(
+                    _normalise_state(raw), (_display_state(raw), [])
+                )
+                session_ids.append(entry.session_id)
+            if len(buckets) > 1:
+                conflicts.append(
+                    RoomStateConflict(
+                        day=day,
+                        field=field,
+                        groups=tuple(
+                            (display, tuple(session_ids))
+                            for display, session_ids in buckets.values()
+                        ),
+                    )
+                )
+    return conflicts
 
 
 #: Labels a session can carry. ``survey`` cells feed Mode A, ``empty``/``occupied``

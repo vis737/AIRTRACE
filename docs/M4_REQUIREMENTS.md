@@ -26,6 +26,11 @@ Rules that the collector must enforce or warn about:
   between cells trains the model on how the board was held, not on the room.
 * The TX position is written down per session and never inferred.
 * A cell is only valid if nobody moved in the room while it was recorded.
+* **Doors and furniture are compared within a day.** Before the next cell the
+  collector compares the protocol with every session already recorded that day and
+  warns when they differ; the conflict is written into the new session's warnings,
+  so training skips a mixed-state survey instead of pooling two rooms. Different
+  days may legitimately differ - that is what the sealed day measures.
 
 ## 2. Static-capture variance check
 
@@ -73,7 +78,12 @@ training by default.
 |---|---|---|
 | 1.0 m grid survey, 30 cells × 30 s | ~15 min | the default plan in `config.yaml` |
 | repeat on a second day | ~15 min | same protocol, different session |
+| second pass on the training day | ~15 min | `--tag -pass2`; the label's day stays the same |
+| two empty-room sessions | 2 × 15 min | false positives per hour need hours, not minutes |
 | refine to 0.5 m | only if time allows | 6×5 → 12×10 = 120 cells |
+
+The ordered plan, including which sessions to record on which day and what each
+result may claim, is `docs/DATA_DAYS.md`.
 
 Prerequisite for all of it: `docs/HARDWARE_CHECKLIST.md` step 5 (subcarrier plot)
 must pass. If the null bins are not where the table says, the feature code is
@@ -86,12 +96,20 @@ describing the wrong subcarriers and any model trained on that data is worthless
    accepts either a session id or a day (`--sealed 2026-12-02` seals every session
    recorded that day). With one cell sealed, the tool refuses to report accuracy
    instead of reporting 1.0 from one class.
-2. **The zone classifier uses `min_samples_leaf=2`.** scikit-learn's default of 20
-   silently reduces a small survey to "always predict the majority zone", which
-   reads like a baseline result rather than a bug. It is a named constant
-   (`CLASSIFIER_MIN_LEAF`) so the choice is visible.
+2. **The zone classifier's `min_samples_leaf` is chosen by cross-validation.** Five
+   candidates (2, 5, 10, 20, 40) are scored with 5-fold CV grouped by **training
+   session**, and the best leaf is used for the final fit; ties go to the larger,
+   more regularised leaf. The sealed sessions are not an argument to the selector,
+   so the choice cannot quietly become a second test-set tuning step. The old fixed
+   `CLASSIFIER_MIN_LEAF = 2` survives only as the fallback when there are fewer than
+   two training sessions or two zones; sklearn's default of 20 would flatten a small
+   survey into "always predict the majority zone". The chosen value and every CV
+   score are written to the model sidecar under `metrics.min_leaf_selection`.
 3. **Zone accuracy is `unavailable` below six surveyed cells**: the corner block
    hold-out needs a real 2x2 corner plus neighbours to extrapolate from.
+4. **A second grid pass needs `--tag`.** Session ids are `<day>-cell<NN>`, so
+   `tools/collect_data.py --tag -pass2` records `<day>-pass2-cell<NN>` while the
+   label's `day` stays the same. The sealed unit is still the whole day.
 
 ## Already in place from M3
 

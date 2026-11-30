@@ -12,7 +12,11 @@ Works identically in Git Bash on Windows and on the Raspberry Pi:
     python tasks.py plot-subcarriers data/raw/<session>
     python tasks.py flash-tx --port COM5 --monitor
     python tasks.py flash-rx --port COM5
+    python tasks.py bench-report --port COM5        # 30 s, one pass/fail table
     python tasks.py collect --port COM5 --plan grid ...   (see tools/collect_data.py)
+    python tasks.py data-manifest                  # hash every file under data/raw
+    python tasks.py data-verify                    # recompute and compare
+    python tasks.py data-backup D:/airtrace-raw    # copy, then verify the copy
     python tasks.py train --data data/raw --mode all --sealed 2026-12-02
     python tasks.py evaluate --data data/raw --sealed 2026-12-02
 
@@ -57,7 +61,11 @@ COMMANDS: dict[str, list[list[str]]] = {
     "plot-subcarriers": [[sys.executable, "tools/plot_subcarriers.py"]],
     "flash-tx": [[sys.executable, "tools/flash_firmware.py", "--target", "tx"]],
     "flash-rx": [[sys.executable, "tools/flash_firmware.py", "--target", "rx"]],
+    "bench-report": [[sys.executable, "tools/bench_report.py"]],
     "collect": [[sys.executable, "tools/collect_data.py"]],
+    "data-manifest": [[sys.executable, "tools/data_manifest.py"]],
+    "data-verify": [[sys.executable, "tools/data_manifest.py", "--verify"]],
+    "data-backup": [[sys.executable, "tools/data_manifest.py", "--copy"]],
     "train": [[sys.executable, "tools/train_localization.py"]],
     "evaluate": [[sys.executable, "tools/evaluate.py"]],
 }

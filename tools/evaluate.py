@@ -19,6 +19,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from backend.capture import StateEntry, room_state_conflicts  # noqa: E402
 from backend.config import get_config  # noqa: E402
 from backend.dataset import cell_samples, window_samples  # noqa: E402
 from backend.evaluate import (  # noqa: E402
@@ -161,6 +162,29 @@ def main(argv: list[str] | None = None) -> int:
         "provenance": provenance,
         "sessions": [session.id for session in kept],
     }
+
+    state_conflicts = room_state_conflicts(
+        [
+            StateEntry(session.id, session.label.day, session.capture)
+            for session in kept
+            if session.label is not None
+            and session.label.kind == "survey"
+            and session.capture is not None
+        ]
+    )
+    payload["room_state_conflicts"] = [conflict.message() for conflict in state_conflicts]
+    if state_conflicts:
+        sections.append(
+            "### Capture consistency\n\n"
+            + "\n".join(f"- {conflict.message()}" for conflict in state_conflicts)
+            + "\n\nDoors or furniture changed inside one survey day. These sessions are two "
+            "different rooms; do not pool them into one accuracy figure.\n"
+        )
+    else:
+        sections.append(
+            "### Capture consistency\n\nDoors and furniture are identical across the "
+            "survey sessions of each day.\n"
+        )
 
     cell_data = cell_samples(kept, config)
     if len({sample.cell for sample in cell_data}) >= 6:

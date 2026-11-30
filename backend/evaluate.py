@@ -23,6 +23,7 @@ from typing import Any
 import numpy as np
 from sklearn.ensemble import ExtraTreesRegressor, HistGradientBoostingClassifier
 from sklearn.metrics import confusion_matrix, f1_score
+from sklearn.model_selection import GroupKFold
 
 from backend.config import AppConfig
 from backend.dataset import (
@@ -37,10 +38,20 @@ from backend.sessions import Session
 
 BOOTSTRAP_ITERATIONS = 2000
 
-#: Minimum samples per leaf for the zone classifier. The default of 20 silently
-#: flattens a 12-cell survey into "always predict the majority zone", which looks
-#: like a baseline result instead of a bug.
+#: Fallback leaf size when cross-validation cannot run, and the value the survey
+#: started with. sklearn's default of 20 silently flattens a 12-cell survey into
+#: "always predict the majority zone", which looks like a baseline result rather
+#: than a bug.
 CLASSIFIER_MIN_LEAF = 2
+
+#: Boosting rounds for cross-validation and for the final fit. Kept equal so the
+#: leaf size is chosen for the model that is actually shipped.
+CLASSIFIER_MAX_ITER = 200
+
+#: Leaf sizes tried by session-grouped cross-validation. Ties prefer the larger
+#: leaf: with equal accuracy, the more regularised model is the safer choice.
+MIN_LEAF_CANDIDATES: tuple[int, ...] = (2, 5, 10, 20, 40)
+CV_FOLDS = 5
 
 
 # --------------------------------------------------------------------------- #
@@ -191,6 +202,80 @@ def _zones(samples: list[WindowSample]) -> list[str]:
     return [sample.zone or "unknown" for sample in samples]
 
 
+def select_min_samples_leaf(
+    train: list[WindowSample],
+    config: AppConfig,
+    *,
+    candidates: tuple[int, ...] = MIN_LEAF_CANDIDATES,
+    folds: int = CV_FOLDS,
+) -> dict[str, Any]:
+    """Choose the zone classifier's leaf size without ever seeing the sealed data.
+
+    Folds are whole sessions, not random windows: windows from one session share a
+    place, a time and a person, so a shuffled split would choose the leaf size that
+    memorises fastest. The sealed sessions are not an argument to this function,
+    which is what stops the choice from quietly becoming a tuning step on the test
+    set; callers pass the training sessions only.
+    """
+    sessions = sorted({sample.session_id for sample in train})
+    labels = {sample.zone or "unknown" for sample in train}
+    reason: str | None = None
+    if len(sessions) < 2 or len(labels) < 2:
+        reason = "needs at least two training sessions and two zones"
+    else:
+        features = _features(train)
+        y = np.asarray(_zones(train))
+        groups = np.asarray([sessions.index(sample.session_id) for sample in train])
+        splitter = GroupKFold(n_splits=min(folds, len(sessions)))
+        scores: dict[str, float] = {}
+        scored_windows = 0
+        for leaf in candidates:
+            correct = total = 0
+            for train_index, test_index in splitter.split(features, y, groups):
+                if len(set(y[train_index])) < 2:
+                    continue
+                model = HistGradientBoostingClassifier(
+                    max_iter=CLASSIFIER_MAX_ITER,
+                    min_samples_leaf=leaf,
+                    random_state=config.spatial.random_state,
+                )
+                model.fit(features[train_index], y[train_index])
+                correct += int(np.sum(model.predict(features[test_index]) == y[test_index]))
+                total += int(test_index.size)
+            scores[str(leaf)] = round(correct / total, 4) if total else 0.0
+            scored_windows = max(scored_windows, total)
+        if scored_windows == 0:
+            reason = "no cross-validation fold had two zones to train on"
+        else:
+            chosen = max(candidates, key=lambda leaf: (scores[str(leaf)], leaf))
+            return {
+                "chosen": chosen,
+                "candidates": list(candidates),
+                "scores": scores,
+                "folds": int(splitter.get_n_splits()),
+                "sessions": len(sessions),
+                "training_sessions": sessions,
+                "windows": scored_windows,
+                "method": (
+                    f"{min(folds, len(sessions))}-fold cross-validation grouped by "
+                    "training session only"
+                ),
+                "reason": None,
+            }
+
+    return {
+        "chosen": CLASSIFIER_MIN_LEAF,
+        "candidates": list(candidates),
+        "scores": {},
+        "folds": 0,
+        "sessions": len(sessions),
+        "training_sessions": sessions,
+        "windows": len(train),
+        "method": "not run",
+        "reason": reason,
+    }
+
+
 def evaluate_mode_c(
     train: list[WindowSample],
     test: list[WindowSample],
@@ -198,8 +283,14 @@ def evaluate_mode_c(
     *,
     sealed_id: str | None = None,
     bootstrap_iterations: int = BOOTSTRAP_ITERATIONS,
+    min_leaf: int | None = None,
+    min_leaf_selection: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Zone accuracy on held-out sessions against the majority-class baseline."""
+    """Zone accuracy on held-out sessions against the majority-class baseline.
+
+    The leaf size is chosen by ``select_min_samples_leaf`` on ``train`` when the
+    caller does not pass one, so no code path can tune it on the sealed data.
+    """
     if not train or not test:
         raise DatasetError("zone evaluation needs both training and held-out windows")
     labels = sorted({label for label in _zones(test) if label != "unknown"})
@@ -208,9 +299,13 @@ def evaluate_mode_c(
             "the held-out sessions cover fewer than two zones; zone accuracy is undefined"
         )
 
+    if min_leaf_selection is None:
+        min_leaf_selection = select_min_samples_leaf(train, config)
+    chosen_leaf = int(min_leaf_selection["chosen"]) if min_leaf is None else int(min_leaf)
+
     classifier = HistGradientBoostingClassifier(
-        max_iter=200,
-        min_samples_leaf=CLASSIFIER_MIN_LEAF,
+        max_iter=CLASSIFIER_MAX_ITER,
+        min_samples_leaf=chosen_leaf,
         random_state=config.spatial.random_state,
     )
     y_train = _zones(train)
@@ -248,6 +343,8 @@ def evaluate_mode_c(
             per_session, iterations=bootstrap_iterations, seed=config.spatial.random_state
         ),
         "sealed_session": sealed_id,
+        "min_leaf": chosen_leaf,
+        "min_leaf_selection": min_leaf_selection,
     }
 
 

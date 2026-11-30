@@ -24,12 +24,14 @@ from sklearn.ensemble import ExtraTreesRegressor, HistGradientBoostingClassifier
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backend import contracts  # noqa: E402
+from backend.capture import StateEntry, room_state_conflicts  # noqa: E402
 from backend.config import get_config  # noqa: E402
 from backend.dataset import cell_samples, window_samples  # noqa: E402
 from backend.evaluate import (  # noqa: E402
-    CLASSIFIER_MIN_LEAF,
+    CLASSIFIER_MAX_ITER,
     evaluate_mode_a,
     evaluate_mode_c,
+    select_min_samples_leaf,
 )
 from backend.provenance import describe_for_report, require_measured  # noqa: E402
 from backend.sessions import Session, discover_sessions  # noqa: E402
@@ -53,6 +55,18 @@ def sealed_sessions(sessions: list[Session], selector: str) -> list[Session]:
         for session in sessions
         if session.id == selector or (session.label is not None and session.label.day == selector)
     ]
+
+
+def _room_state_conflicts(sessions: list[Session]):
+    """Room-state changes inside one survey day, as printed warnings."""
+    entries = [
+        StateEntry(session.id, session.label.day, session.capture)
+        for session in sessions
+        if session.label is not None
+        and session.label.kind == "survey"
+        and session.capture is not None
+    ]
+    return room_state_conflicts(entries)
 
 
 def usable(sessions: list[Session]) -> list[Session]:
@@ -166,6 +180,15 @@ def train_mode_c(sessions: list[Session], config, out: Path, sealed_id: str, boo
         )
         return 1
 
+    # Chosen on the training sessions only: the sealed session is not an argument
+    # here, so the leaf size cannot turn into a second, hidden test-set metric.
+    leaf = select_min_samples_leaf(train_samples, config)
+    if leaf["reason"]:
+        print(f"  leaf size {leaf['chosen']} (fallback: {leaf['reason']})")
+    else:
+        scores = ", ".join(f"{name}: {value:.3f}" for name, value in leaf["scores"].items())
+        print(f"  leaf size {leaf['chosen']} by {leaf['method']} (CV accuracy {scores})")
+
     try:
         metrics = evaluate_mode_c(
             train_samples,
@@ -173,6 +196,8 @@ def train_mode_c(sessions: list[Session], config, out: Path, sealed_id: str, boo
             config,
             sealed_id=sealed_id,
             bootstrap_iterations=bootstrap,
+            min_leaf=int(leaf["chosen"]),
+            min_leaf_selection=leaf,
         )
     except ValueError as error:
         print(f"mode C not trained: {error}", file=sys.stderr)
@@ -192,8 +217,8 @@ def train_mode_c(sessions: list[Session], config, out: Path, sealed_id: str, boo
         print(f"  no interval reported: {ci['reason']}")
 
     classifier = HistGradientBoostingClassifier(
-        max_iter=200,
-        min_samples_leaf=CLASSIFIER_MIN_LEAF,
+        max_iter=CLASSIFIER_MAX_ITER,
+        min_samples_leaf=int(leaf["chosen"]),
         random_state=config.spatial.random_state,
     ).fit(
         np.vstack([sample.features for sample in train_samples]),
@@ -256,6 +281,10 @@ def main(argv: list[str] | None = None) -> int:
         reasons = "; ".join(f"{session.id}: {', '.join(session.warnings)}" for session in sessions)
         print(f"no usable sessions ({reasons})", file=sys.stderr)
         return 2
+
+    for conflict in _room_state_conflicts(kept):
+        print(f"WARNING: {conflict.message()}")
+        print("  one survey must keep doors and furniture fixed; that change is geometry")
 
     frames = [frame for session in kept for frame in session.frames]
     try:

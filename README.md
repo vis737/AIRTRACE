@@ -59,6 +59,8 @@ the ESP-IDF pin, serial permissions and the offline dashboard policy, are in
 * `docs/MODEL_CONTRACTS.md` - what each supplied artifact expects and whether an
   ESP32 can produce it.
 * `docs/SETUP.md` - environment, toolchain, permissions, offline policy.
+* `docs/DATA_DAYS.md` - the two-day capture plan, the sealed-day rule and what each
+  result may claim.
 * `docs/ARCHITECTURE.md` - data flow, module boundaries, design decisions.
 * `docs/KNOWN_LIMITATIONS.md` - every gap and every unverified item.
 

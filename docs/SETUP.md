@@ -30,6 +30,8 @@ python tasks.py fmt
 python tasks.py run                # API + dashboard (live source arrives in M3)
 python tasks.py run-sim            # API + dashboard, simulated CSI, no hardware
 python tasks.py browser-check      # headless render + console-error check
+python tasks.py bench-report --port COM5   # 30 s, one pass/fail table
+data-manifest / data-verify / data-backup  # raw-data hashes and a verified copy
 python tasks.py contracts          # regenerate dashboard/js/contracts.js
 python tasks.py copy-models        # copy the supplied bundle + write checksums
 python tasks.py inspect-models     # refresh docs/MODEL_CONTRACTS.md
@@ -127,25 +129,43 @@ it in `/api/health` instead of crashing.
 
 ## 5. Collect, train, evaluate
 
+The full day plan - what to record, in which order, and what the result may and may
+not claim - is `docs/DATA_DAYS.md`. The commands it uses:
+
 ```bash
+# is the link ready? 30 s, one table, including the null-subcarrier verdict
+python tasks.py bench-report --port COM5
+
 # one 30 s session per grid cell; the RX never moves during a survey day
 python tools/collect_data.py --port COM5 --plan grid --seconds 30 --day 2026-12-02 \
     --rx-x 3.0 --rx-y 2.5 --rx-z 1.1 --tx-x 0.5 --tx-y 0.5 --tx-z 1.2 \
     --doors closed --furniture "desk at south wall"
 
+# a second pass on the same day, without colliding session ids
+python tools/collect_data.py --port COM5 --plan grid --seconds 30 --day 2026-12-01 \
+    --tag -pass2 ...same coordinates, doors and furniture...
+
 # labelled presence sessions for the detector evaluation
-python tools/collect_data.py --port COM5 --plan presence --kind empty --seconds 120 --day 2026-12-02 \
+python tools/collect_data.py --port COM5 --plan presence --kind empty --seconds 900 --day 2026-12-02 \
+    --tag -empty1 \
     --rx-x 3.0 --rx-y 2.5 --rx-z 1.1 --tx-x 0.5 --tx-y 0.5 --tx-z 1.2
+
+# hash the recordings, then copy them somewhere that is not this laptop
+python tasks.py data-manifest
+python tasks.py data-verify
+python tasks.py data-backup D:/airtrace-raw
 
 # Mode A map, Mode C zones; seal a whole day before looking at it
 python tools/train_localization.py --data data/raw --mode all --sealed 2026-12-02
 python tools/evaluate.py --data data/raw --sealed 2026-12-02 \
-    --presence-calibration 2026-12-01-empty-101500
+    --presence-calibration 2026-12-01-empty1-101500
 ```
 
-The evaluation refuses simulated data, prints every metric next to its baseline and
-writes `reports/m4_evaluation.md`. A session with no capture protocol or no label is
-skipped with a printed reason, never silently included.
+The collector warns when doors or furniture differ from sessions already recorded on
+that day, and records the conflict in the new session's warnings, so a survey cannot
+quietly become two rooms. The evaluation refuses simulated data, prints every metric
+next to its baseline and writes `reports/m4_evaluation.md`. A session with no capture
+protocol or no label is skipped with a printed reason, never silently included.
 
 ## 6. AP scanning on the Pi
 
