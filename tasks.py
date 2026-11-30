@@ -12,6 +12,9 @@ Works identically in Git Bash on Windows and on the Raspberry Pi:
     python tasks.py plot-subcarriers data/raw/<session>
     python tasks.py flash-tx --port COM5 --monitor
     python tasks.py flash-rx --port COM5
+    python tasks.py collect --port COM5 --plan grid ...   (see tools/collect_data.py)
+    python tasks.py train --data data/raw --mode all --sealed 2026-12-02
+    python tasks.py evaluate --data data/raw --sealed 2026-12-02
 
 ``run-sim`` needs no hardware; ``run`` opens the RX board through
 ``backend/serial_reader.py`` and waits for a HELLO record before trusting it.
@@ -54,6 +57,9 @@ COMMANDS: dict[str, list[list[str]]] = {
     "plot-subcarriers": [[sys.executable, "tools/plot_subcarriers.py"]],
     "flash-tx": [[sys.executable, "tools/flash_firmware.py", "--target", "tx"]],
     "flash-rx": [[sys.executable, "tools/flash_firmware.py", "--target", "rx"]],
+    "collect": [[sys.executable, "tools/collect_data.py"]],
+    "train": [[sys.executable, "tools/train_localization.py"]],
+    "evaluate": [[sys.executable, "tools/evaluate.py"]],
 }
 
 

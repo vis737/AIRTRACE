@@ -1,8 +1,9 @@
 # M4 requirements (collection, training, evaluation)
 
-**Status: not implemented.** This file is the agreed scope for M4, recorded so the
-details do not drift while M3 is being benched. Nothing here exists in the code yet
-except what is named in "already in place".
+**Status: implemented, never run on measured data.** The tools and the evaluation
+logic exist and are tested on constructed sessions; with no hardware data recorded
+yet, every number they can produce is a property of a fixture. See the deviations at
+the end for the two places where implementation differs from the first draft.
 
 ## 1. One capture protocol, saved in every session
 
@@ -77,6 +78,20 @@ training by default.
 Prerequisite for all of it: `docs/HARDWARE_CHECKLIST.md` step 5 (subcarrier plot)
 must pass. If the null bins are not where the table says, the feature code is
 describing the wrong subcarriers and any model trained on that data is worthless.
+
+## Deviations from the first draft
+
+1. **The sealed unit may be a day.** Sessions are recorded per cell, so sealing one
+   cell leaves a single zone and zone accuracy is undefined. `--sealed` therefore
+   accepts either a session id or a day (`--sealed 2026-12-02` seals every session
+   recorded that day). With one cell sealed, the tool refuses to report accuracy
+   instead of reporting 1.0 from one class.
+2. **The zone classifier uses `min_samples_leaf=2`.** scikit-learn's default of 20
+   silently reduces a small survey to "always predict the majority zone", which
+   reads like a baseline result rather than a bug. It is a named constant
+   (`CLASSIFIER_MIN_LEAF`) so the choice is visible.
+3. **Zone accuracy is `unavailable` below six surveyed cells**: the corner block
+   hold-out needs a real 2x2 corner plus neighbours to extrapolate from.
 
 ## Already in place from M3
 

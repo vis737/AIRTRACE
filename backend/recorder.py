@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from backend.capture import CaptureProtocol, SessionLabel
 from backend.contracts import SOURCES, CsiFrame, Frame
 from backend.protocol import encode_frame
 
@@ -29,6 +30,9 @@ class RecordingMeta:
     frame_version: int
     firmware_version: str | None = None
     notes: str = ""
+    capture: dict | None = None
+    label: dict | None = None
+    warnings: list[str] = field(default_factory=list)
     frame_count: int = 0
     csi_frames: int = 0
     first_seq: int | None = None
@@ -60,9 +64,14 @@ class Recorder:
         config,
         firmware_version: str | None = None,
         notes: str = "",
+        capture: CaptureProtocol | None = None,
+        label: SessionLabel | None = None,
+        warnings: list[str] | None = None,
     ) -> None:
         if source not in SOURCES:
             raise ValueError(f"unknown source {source!r}")
+        if capture is not None:
+            capture.validate(config.room)
         self.root = Path(root)
         self.session_id = _slug(session_id)
         self.source = source
@@ -82,6 +91,9 @@ class Recorder:
             frame_version=1,
             firmware_version=firmware_version,
             notes=notes,
+            capture=None if capture is None else capture.to_dict(),
+            label=None if label is None else label.to_dict(),
+            warnings=list(warnings or []),
         )
         self._handle = None
 

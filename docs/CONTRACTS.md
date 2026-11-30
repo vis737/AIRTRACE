@@ -315,3 +315,37 @@ rejected by `backend/config.py`.
   dataclass rejects an unknown value. `backend/provenance.py` refuses to produce
   metrics from anything but `live` frames, and any report built from replay must
   say so in its own heading.
+
+## 8. Session directory contract (`meta.json`)
+
+Every recording is a directory under `data/raw/`, never overwritten:
+
+```
+<session_id>/
+  frames.bin      one wire frame after another, exactly as received
+  meta.json       what this recording is and how it was taken
+```
+
+`meta.json` fields written by `backend/recorder.py`:
+
+| Field | Meaning |
+|---|---|
+| `session_id`, `created_at` | identity and UTC start time |
+| `source` | `live`, `simulated` or `replay`, copied onto every frame on load |
+| `room`, `wifi`, `feature_version`, `frame_version` | the config in force |
+| `firmware_version` | from the RX HELLO frame |
+| `label` | `{kind: survey/empty/occupied/other, cell, zone, condition, day}` |
+| `capture` | `{tx:{x,y,z,orientation}, rx:{...}, doors, furniture, person, notes}` |
+| `warnings` | capture problems found at record time (e.g. movement during a static cell) |
+| `frame_count`, `csi_frames`, `first_seq`, `last_seq`, `files` | what is inside |
+
+Rules the loaders enforce (`backend/sessions.py`):
+
+* A missing `label` or `capture` is a warning and makes the session **unusable for
+  training**; it is never filled in with a default.
+* A session whose `source` is not `live` is unusable for training, and
+  `backend/provenance.py` refuses the whole run if such a frame is present.
+* A session carrying any warning (movement during a static capture, unparsable
+  frames) is skipped by the trainers with the reason printed.
+* A `survey` label needs a valid `cell` index; anything else is a hard error, because
+  a cell sample without a place cannot be evaluated.

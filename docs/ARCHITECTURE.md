@@ -47,6 +47,10 @@ serial_reader  ──►  protocol.FrameParser  ──►  recorder (frames.bin 
 | `backend/main.py` | CLI (`--simulate`, host, port) | contain business logic |
 | `backend/provenance.py` | refuse metrics from simulated/replayed frames | be bypassable by a flag |
 | `backend/model_loader.py` | verify SHA256 of supplied artifacts before unpickling | load an unlisted file |
+| `backend/capture.py` | capture protocol (positions, orientation, doors, furniture) and the static-capture movement check | accept a session that cannot describe itself |
+| `backend/sessions.py` | read a session directory back as a labelled object with its provenance and warnings | invent a missing label |
+| `backend/dataset.py` | cell samples, window samples, leave-one-cell-out, corner block hold-out, sealed splits | split rows instead of places |
+| `backend/evaluate.py` | Mode A/B/C metrics, always beside their baselines, session bootstrap | report a metric without a baseline |
 
 ## Design decisions worth defending
 
@@ -75,6 +79,11 @@ serial_reader  ──►  protocol.FrameParser  ──►  recorder (frames.bin 
 7. **Failures are visible.** The simulator can be told to drop packets, stall or
    disconnect; the dashboard shows stale/disconnected overlays; the headless check
    asserts both the overlay and the rendered pixels.
+8. **Splits remove places, not rows.** Every evaluation splits by cell, by corner
+   block or by whole session, and every metric is printed next to the baseline it
+   has to beat. A result that a baseline matches is reported as such rather than
+   quietly dropped, and an interval is only reported when there is more than one
+   independent session to resample.
 
 ## Milestone staging
 
@@ -83,7 +92,7 @@ serial_reader  ──►  protocol.FrameParser  ──►  recorder (frames.bin 
 | M1 | contracts, config, model inspection, verification harness |
 | M2 | simulator, protocol, presence, security, spatial model, API, dashboard, headless check |
 | M3 | firmware TX/RX, `serial_reader`, `features.extract_features`, recorder, replay |
-| M4 | collection, training, evaluation, leakage audit |
+| M4 | collection protocol, static-capture check, Mode A/B/C evaluation with baselines, training tools |
 | M5 | live inference, calibration flow, smoothing |
 | M6 | AP scanner on the Pi, alert UI verification |
 | M7 | docs, demo script, final report |

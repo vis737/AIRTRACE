@@ -125,7 +125,29 @@ sudo usermod -aG dialout "$USER"   # log out and back in afterwards
 If you skip this, opening the port raises `PermissionError`; the reader reports
 it in `/api/health` instead of crashing.
 
-## 5. AP scanning on the Pi
+## 5. Collect, train, evaluate
+
+```bash
+# one 30 s session per grid cell; the RX never moves during a survey day
+python tools/collect_data.py --port COM5 --plan grid --seconds 30 --day 2026-12-02 \
+    --rx-x 3.0 --rx-y 2.5 --rx-z 1.1 --tx-x 0.5 --tx-y 0.5 --tx-z 1.2 \
+    --doors closed --furniture "desk at south wall"
+
+# labelled presence sessions for the detector evaluation
+python tools/collect_data.py --port COM5 --plan presence --kind empty --seconds 120 --day 2026-12-02 \
+    --rx-x 3.0 --rx-y 2.5 --rx-z 1.1 --tx-x 0.5 --tx-y 0.5 --tx-z 1.2
+
+# Mode A map, Mode C zones; seal a whole day before looking at it
+python tools/train_localization.py --data data/raw --mode all --sealed 2026-12-02
+python tools/evaluate.py --data data/raw --sealed 2026-12-02 \
+    --presence-calibration 2026-12-01-empty-101500
+```
+
+The evaluation refuses simulated data, prints every metric next to its baseline and
+writes `reports/m4_evaluation.md`. A session with no capture protocol or no label is
+skipped with a printed reason, never silently included.
+
+## 6. AP scanning on the Pi
 
 `nmcli` is the primary backend, `iw` the fallback, both run without root for
 normal scans:
@@ -139,7 +161,7 @@ iw dev wlan0 scan
 Scanning is **never** run on the RX board: a scan hops channels and destroys the
 CSI stream.
 
-## 6. Dashboard assets
+## 7. Dashboard assets
 
 three.js **r169** (`three@0.169.0`) is vendored under `dashboard/vendor/three/`
 as `three.module.js` plus `OrbitControls.js`, with its MIT licence. There are no
@@ -160,7 +182,7 @@ non-uniform pixels, forces a dropout to check the stale overlay, fails on any
 console error, and writes `reports/dashboard_m2.png` and
 `reports/dashboard_m2_stale.png`. The Pi does not need Playwright.
 
-## 7. Offline check
+## 8. Offline check
 
 ```bash
 # after M2: open http://127.0.0.1:8000 with the network cable unplugged
